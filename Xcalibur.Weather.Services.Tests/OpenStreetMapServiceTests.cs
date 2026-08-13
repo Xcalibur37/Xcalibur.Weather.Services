@@ -44,7 +44,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("query", "us", CancellationToken.None);
+            var result = await service.GetLocationsAsync("query", "en-US", "us", CancellationToken.None);
 
             // Assert
             result.Should().NotBeNull();
@@ -71,7 +71,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("query", "us", CancellationToken.None);
+            var result = await service.GetLocationsAsync("query", "en-US", "us", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -92,7 +92,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("query", "us", CancellationToken.None);
+            var result = await service.GetLocationsAsync("query", "en-US", "us", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();

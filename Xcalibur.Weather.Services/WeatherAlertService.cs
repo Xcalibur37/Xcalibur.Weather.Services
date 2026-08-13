@@ -27,7 +27,7 @@ namespace Xcalibur.Weather.Services
         private const string GdacsUrl = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP?lat={0}&lon={1}";
         private const string EnvironmentCanadaUrl = "https://weather.gc.ca/rss/warning/{0}_e.xml";
         private const string BomAlertsUrl = "http://www.bom.gov.au/fwo/{0}/warnings/{0}.warnings.json";
-        private const string EmscUrl = "https://www.seismicportal.eu/fdsnws/event/1/query?format=json&limit=100&latitude={0}&longitude={1}&maxradiuskm={2}";
+        private const string EmscUrl = "https://www.seismicportal.eu/fdsnws/event/1/query?format=json&limit=100&latitude={0}&longitude={1}&maxradius={2}";
         private const string DwdAlertsUrl = "https://www.dwd.de/DWD/warnungen/warnapp/json/warnings.json";
 
         #endregion
@@ -366,15 +366,46 @@ namespace Xcalibur.Weather.Services
 
             try
             {
-                var url = string.Format(EmscUrl, latitude, longitude, radiusKm);
-                var response = await _http.GetAsync(url, cancellationToken);
-                response.EnsureSuccessStatusCode();
-                var json = await response.Content.ReadAsStringAsync(cancellationToken);
-                return JsonSerializer.Deserialize(json, WeatherAlertJsonContext.Default.EmscAlertsResponse);
+                // EMSC API expects radius in degrees, not kilometers
+                // Approximate conversion: 1 degree ≈ 111 km at the equator
+                var radiusDegrees = radiusKm / 111.0;
+
+                var url = string.Format(EmscUrl, latitude, longitude, radiusDegrees.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+                using var request = ServiceHelper.CreateRequest(url);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("EMSC API returned {StatusCode} for ({Latitude}, {Longitude}). Reason: {Reason}",
+                        response.StatusCode, latitude, longitude, response.ReasonPhrase);
+                    return null;
+                }
+
+                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                return await JsonSerializer.DeserializeAsync(stream,
+                    WeatherAlertJsonContext.Default.EmscAlertsResponse, cancellationToken);
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, "HTTP request failed while fetching EMSC alerts for ({Latitude}, {Longitude})",
+                    latitude, longitude);
+                return null;
+            }
+            catch (TaskCanceledException ex)
+            {
+                _logger.LogWarning(ex, "EMSC request timed out or was cancelled for ({Latitude}, {Longitude})",
+                    latitude, longitude);
+                return null;
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogError(ex, "Failed to deserialize EMSC response for ({Latitude}, {Longitude})",
+                    latitude, longitude);
+                return null;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error fetching EMSC alerts for ({Latitude}, {Longitude})",
+                _logger.LogError(ex, "Unexpected error fetching EMSC alerts for ({Latitude}, {Longitude})",
                     latitude, longitude);
                 return null;
             }
@@ -411,30 +442,6 @@ namespace Xcalibur.Weather.Services
                     latitude, longitude);
                 return null;
             }
-        }
-
-        /// <summary>
-        /// Gets combined weather alerts from Meteoalarm, NWS, and GDACS.
-        /// </summary>
-        /// <param name="latitude">The latitude.</param>
-        /// <param name="longitude">The longitude.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>Tuple containing Meteoalarm, NWS, and GDACS responses.</returns>
-        public async Task<(MeteoalarmAlertsResponse? Meteoalarm, NwsAlertsResponse? Nws, GdacsAlertsResponse? Gdacs)> GetCombinedAlertsAsync(
-            string latitude,
-            string longitude,
-            CancellationToken cancellationToken = default)
-        {
-            _logger.LogDebug("Fetching combined alerts from Meteoalarm, NWS, and GDACS for ({Latitude}, {Longitude})",
-                latitude, longitude);
-
-            var meteoalarmTask = GetMeteoalarmAlertsAsync(latitude, longitude, cancellationToken);
-            var nwsTask = GetNwsAlertsAsync(latitude, longitude, cancellationToken);
-            var gdacsTask = GetGdacsAlertsAsync(latitude, longitude, cancellationToken);
-
-            await Task.WhenAll(meteoalarmTask, nwsTask, gdacsTask);
-
-            return (await meteoalarmTask, await nwsTask, await gdacsTask);
         }
 
         #endregion

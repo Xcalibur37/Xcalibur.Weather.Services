@@ -6,6 +6,7 @@ using Xcalibur.Weather.Models.Services.OpenMeteo.CurrentWeather;
 using Xcalibur.Weather.Models.Services.OpenMeteo.DailyWeather;
 using Xcalibur.Weather.Models.Services.OpenMeteo.HourlyAirQuality;
 using Xcalibur.Weather.Models.Services.OpenMeteo.HourlyWeather;
+using Xcalibur.Weather.Models.Services.OpenMeteo.ShortTermForecast;
 
 namespace Xcalibur.Weather.Services
 {
@@ -28,6 +29,11 @@ namespace Xcalibur.Weather.Services
         private const string CurrentForecastUrl =
             BaseForecastUrl + "&models={2}&forecast_hours=18&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation," +
             "rain,showers,snowfall,weather_code,cloud_cover,pressure_msl,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day&cell_selection=land";
+
+        // 15-Minute Forecast URL
+        private const string ShortTermForecastUrl =
+            BaseForecastUrl + "&models={2}&forecast_days=1&minutely_15=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,rain,showers,snowfall,snowfall_height," +
+            "cloud_cover,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,weather_code,is_day&cell_selection=land";
 
         // Hourly Forecast for the next 48 hours URL
         private const string HourlyForecast48HoursUrl =
@@ -151,6 +157,66 @@ namespace Xcalibur.Weather.Services
 
         #endregion
 
+        #region Short-Term Forecast
+
+        /// <summary>
+        /// Gets the short-term (15-minute) forecast asynchronously.
+        /// Deserializes the Open‑Meteo root response and returns it.
+        /// </summary>
+        /// <param name="latitude">The latitude.</param>
+        /// <param name="longitude">The longitude.</param>
+        /// <param name="targetModel">An explicit target model. If one is not specified, the system determines the best default based on the location.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns></returns>
+        public async Task<ShortTermForecastResponse?> GetShortTermForecastAsync(string latitude, string longitude, string targetModel = "", CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var model = !string.IsNullOrEmpty(targetModel) ? targetModel : GetBestShortTermForecastModel(latitude, longitude);
+                var url = string.Format(ShortTermForecastUrl, latitude, longitude, model);
+
+                _logger.LogDebug("Fetching short-term forecast for ({Latitude}, {Longitude}) using model {Model}", latitude, longitude, model);
+
+                // Create and send HTTP request
+                using var request = ServiceHelper.CreateRequest(url);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+                // Check for non-success status code
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("OpenMeteo API returned {StatusCode} for short-term forecast at ({Latitude}, {Longitude})",
+                        response.StatusCode, latitude, longitude);
+                    return null;
+                }
+
+                // Simple streaming deserialize
+                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                return await JsonSerializer.DeserializeAsync(stream, OpenMeteoJsonContext.Default.ShortTermForecastResponse, cancellationToken);
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, "HTTP request failed while fetching short-term forecast for ({Latitude}, {Longitude})", latitude, longitude);
+                return null;
+            }
+            catch (TaskCanceledException ex)
+            {
+                _logger.LogWarning(ex, "Short-term forecast request timed out or was cancelled for ({Latitude}, {Longitude})", latitude, longitude);
+                return null;
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogError(ex, "Failed to deserialize short-term forecast response for ({Latitude}, {Longitude})", latitude, longitude);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unexpected error fetching short-term forecast for ({Latitude}, {Longitude})", latitude, longitude);
+                return null;
+            }
+        }
+
+        #endregion
+
         #region Hourly Forecast
 
         /// <summary>
@@ -166,7 +232,7 @@ namespace Xcalibur.Weather.Services
         public async Task<HourlyWeatherResponse?> GetHourlyForecastAsync(string latitude, string longitude, int forecastDays = 1, int pastDays = 0, string targetModel = "", CancellationToken cancellationToken = default)
         {
             var model = !string.IsNullOrEmpty(targetModel) ? targetModel : GetBestHourlyForecastModel(latitude, longitude);
-            return await GetHourlyForecastInternalAsync(model, latitude, longitude, forecastDays, pastDays, 
+            return await GetHourlyForecastInternalAsync(model, latitude, longitude, forecastDays, pastDays,
                 HourlyForecast48HoursUrl, "Hourly Forecast", cancellationToken);
         }
 
@@ -180,7 +246,7 @@ namespace Xcalibur.Weather.Services
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns></returns>
         public async Task<HourlyWeatherResponse?> GetHourlyForecastSupplementalAsync(string latitude, string longitude, int forecastDays = 1, int pastDays = 0, CancellationToken cancellationToken = default)
-            => await GetHourlyForecastInternalAsync("best_match", latitude, longitude, forecastDays, pastDays, 
+            => await GetHourlyForecastInternalAsync("best_match", latitude, longitude, forecastDays, pastDays,
                 HourlyForecast48HoursSupplementalUrl, "Supplemental Hourly Forecast", cancellationToken);
 
         /// <summary>
@@ -315,7 +381,7 @@ namespace Xcalibur.Weather.Services
         public async Task<DailyWeatherResponse?> GetDailyForecastAsync(string latitude, string longitude, int forecastDays = 7, int pastDays = 0, string targetModel = "", CancellationToken cancellationToken = default)
         {
             var model = !string.IsNullOrEmpty(targetModel) ? targetModel : GetBestDailyForecastModel(latitude, longitude);
-            return await GetDailyForecastInternalAsync(model, latitude, longitude, forecastDays, pastDays, 
+            return await GetDailyForecastInternalAsync(model, latitude, longitude, forecastDays, pastDays,
                 DailyForecastUrl, "Daily Forecast", cancellationToken);
 
         }
@@ -330,7 +396,7 @@ namespace Xcalibur.Weather.Services
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns></returns>
         public async Task<DailyWeatherResponse?> GetDailyForecastSupplementalAsync(string latitude, string longitude, int forecastDays = 1, int pastDays = 0, CancellationToken cancellationToken = default)
-            => await GetDailyForecastInternalAsync("gfs_seamless", latitude, longitude, forecastDays, pastDays, 
+            => await GetDailyForecastInternalAsync("gfs_seamless", latitude, longitude, forecastDays, pastDays,
                 DailyForecast48HoursSupplementalUrl, "Supplemental Daily Forecast", cancellationToken);
 
         /// <summary>
@@ -563,108 +629,233 @@ namespace Xcalibur.Weather.Services
         #region Model Selection
 
         /// <summary>
-        /// Determines the best Open-Meteo model for daily forecasts based on location.
-        /// Selects models optimized for medium to long-range forecast accuracy.
+        /// Determines the best Open-Meteo model for 15-minute forecasts based on location.
+        /// Optimized for the immediate 15-60 minute period using the highest temporal
+        /// resolution model available through Open-Meteo.
         /// </summary>
         /// <param name="latitude">The latitude as a string.</param>
         /// <param name="longitude">The longitude as a string.</param>
-        /// <returns>
-        /// The model name to use for the API request.
-        /// </returns>
+        /// <returns>The Open-Meteo model name to use for the API request.</returns>
+        private static string GetBestShortTermForecastModel(string latitude, string longitude)
+        {
+            if (!double.TryParse(latitude, out var lat) || !double.TryParse(longitude, out var lon))
+            {
+                return "gfs_seamless";
+            }
+
+            return lat switch
+            {
+                // Continental United States
+                // HRRR 15-minute data provides the highest temporal resolution
+                // available through Open-Meteo for CONUS.
+                >= 21.0 and <= 52.0 when lon is >= -130.0 and <= -60.0
+                    => "ncep_hrrr_conus_15min",
+
+                // Canada
+                // HRDPS provides high-resolution short-range forecasts.
+                >= 41.0 and <= 84.0 when lon is >= -141.0 and <= -52.0
+                    => "gem_hrdps_continental",
+
+                // United Kingdom
+                // UKMO Seamless blends the 2 km UK deterministic model with the global model (~7 days).
+                >= 49.0 and <= 61.0 when lon is >= -11.0 and <= 3.0
+                    => "ukmo_seamless",
+
+                // France
+                // Météo-France AROME HD is the 1.3 km high-resolution model (~96 h).
+                >= 41.0 and <= 52.0 when lon is >= -6.0 and <= 10.0
+                    => "meteofrance_arome_france_hd",
+
+                // Germany / Central Europe
+                // ICON-D2 is the 2 km high-resolution model (~48 h).
+                >= 45.0 and <= 56.0 when lon is >= 5.0 and <= 15.5
+                    => "icon_d2",
+
+                // Switzerland
+                // MeteoSwiss ICON-CH1 is the 1 km convection-allowing model (~33 h).
+                >= 45.5 and <= 47.9 when lon is >= 5.8 and <= 10.6
+                    => "meteoswiss_icon_ch1",
+
+                // Austria
+                // GeoSphere AROME Austria is the 2.5 km high-resolution model (~60 h).
+                >= 46.0 and <= 49.0 when lon is >= 9.5 and <= 17.5
+                    => "geosphere_arome_austria",
+
+                // Japan
+                // JMA MSM is the 5 km Meso-Scale Model (~39 h).
+                >= 20.0 and <= 50.0 when lon is >= 120.0 and <= 150.0
+                    => "jma_msm",
+
+                // Australia / New Zealand
+                // ECMWF IFS 0.25° global deterministic model: reliable data for all three
+                // endpoints where bom_access_global returns null-valued fields.
+                >= -48.0 and <= -10.0 when lon is >= 110.0 and <= 180.0
+                    => "ecmwf_ifs025",
+
+                // Global fallback
+                _ => "gfs_seamless"
+            };
+        }
+
+        /// <summary>
+        /// Determines the best Open-Meteo model for current weather data based on location.
+        /// </summary>
+        /// <param name="latitude">The latitude.</param>
+        /// <param name="longitude">The longitude.</param>
+        /// <returns></returns>
         private static string GetBestCurrentWeatherModel(string latitude, string longitude)
         {
-            if (!double.TryParse(latitude, out double lat) || !double.TryParse(longitude, out double lon))
-                return "gfs_seamless"; // Global fallback
+            if (!double.TryParse(latitude, out var lat) || !double.TryParse(longitude, out var lon))
+            {
+                return "gfs_seamless";
+            }
 
-            // Use region-specific models for better accuracy in current weather nowcasts
             return lat switch
             {
-                // Continental United States (CONUS) - HRRR provides 3km resolution, updated hourly
-                >= 21.0 and <= 52.0 when lon is >= -130.0 and <= -60.0 => "ncep_hrrr_conus",
-                // United Kingdom and Ireland - UK Met Office high-resolution model
-                >= 49.0 and <= 61.0 when lon is >= -11.0 and <= 3.0 => "ukmo_seamless",
-                // France and nearby regions - Météo-France AROME/ARPEGE
-                >= 41.0 and <= 52.0 when lon is >= -6.0 and <= 10.0 => "meteofrance_seamless",
-                // Europe (extended coverage) - ICON provides excellent resolution for Europe
-                >= 35.0 and <= 72.0 when lon is >= -15.0 and <= 45.0 => "icon_seamless",
-                // Canada - GEM model
-                >= 41.0 and <= 84.0 when lon is >= -141.0 and <= -52.0 => "gem_seamless",
-                // Japan - JMA model
-                >= 20.0 and <= 50.0 when lon is >= 120.0 and <= 150.0 => "jma_seamless",
-                // Australia and New Zealand - BOM model
-                >= -48.0 and <= -10.0 when lon is >= 110.0 and <= 180.0 => "bom_access_global",
+                // CONUS - HRRR is the 3 km high-resolution rapid refresh model (~48 h).
+                >= 21.0 and <= 52.0 when lon is >= -130.0 and <= -60.0
+                    => "ncep_hrrr_conus",
+
+                // UK / Ireland
+                // UKMO Seamless blends the 2 km UK deterministic model with the global model.
+                >= 49.0 and <= 61.0 when lon is >= -11.0 and <= 3.0
+                    => "ukmo_seamless",
+
+                // France
+                // Météo-France AROME HD is the 1.3 km high-resolution model (~96 h).
+                >= 41.0 and <= 52.0 when lon is >= -6.0 and <= 10.0
+                    => "meteofrance_arome_france_hd",
+
+                // Central Europe
+                // ICON-D2 is the 2 km high-resolution model (~48 h).
+                >= 45.0 and <= 56.0 when lon is >= 5.0 and <= 15.5
+                    => "icon_d2",
+
+                // Canada
+                // GEM HRDPS is the 2.5 km high-resolution deterministic model (~48 h).
+                >= 41.0 and <= 84.0 when lon is >= -141.0 and <= -52.0
+                    => "gem_hrdps_continental",
+
+                // Japan
+                // JMA MSM is the 5 km Meso-Scale Model (~39 h).
+                >= 20.0 and <= 50.0 when lon is >= 120.0 and <= 150.0
+                    => "jma_msm",
+
+                // Australia / New Zealand
+                // ECMWF IFS 0.25° global deterministic model: reliable data for all three
+                // endpoints where bom_access_global returns null-valued fields.
+                >= -48.0 and <= -10.0 when lon is >= 110.0 and <= 180.0
+                    => "ecmwf_ifs025",
+
                 _ => "gfs_seamless"
             };
         }
 
         /// <summary>
-        /// Determines the best Open-Meteo model for hourly forecasts based on location.
-        /// Prioritizes models with strong short to medium-range forecast capabilities.
+        /// Determines the best Open-Meteo model for current weather data based on location.
         /// </summary>
-        /// <param name="latitude">The latitude as a string.</param>
-        /// <param name="longitude">The longitude as a string.</param>
-        /// <returns>The model name to use for the API request.</returns>
+        /// <param name="latitude">The latitude.</param>
+        /// <param name="longitude">The longitude.</param>
+        /// <returns></returns>
         private static string GetBestHourlyForecastModel(string latitude, string longitude)
         {
-            if (!double.TryParse(latitude, out double lat) || !double.TryParse(longitude, out double lon))
-                return "gfs_seamless"; // Global fallback
+            if (!double.TryParse(latitude, out var lat) || !double.TryParse(longitude, out var lon))
+            {
+                return "gfs_seamless";
+            }
 
-            // Use region-specific models for better accuracy in hourly forecasts
             return lat switch
             {
-                // Continental United States (CONUS) - NBM blends multiple models for superior accuracy
-                >= 24.0 and <= 49.5 when lon is >= -125.0 and <= -66.0 => "ncep_nbm_conus",
-                // United Kingdom and Ireland - UK Met Office high-resolution model
-                >= 49.0 and <= 61.0 when lon is >= -11.0 and <= 3.0 => "ukmo_seamless",
-                // France and nearby regions - Météo-France AROME/ARPEGE
-                >= 41.0 and <= 52.0 when lon is >= -6.0 and <= 10.0 => "meteofrance_seamless",
-                // Europe (extended coverage) - ICON provides excellent hourly forecasts
-                >= 35.0 and <= 72.0 when lon is >= -15.0 and <= 45.0 => "icon_seamless",
-                // Canada - GEM model
-                >= 41.0 and <= 84.0 when lon is >= -141.0 and <= -52.0 => "gem_seamless",
-                // Japan - JMA model
-                >= 20.0 and <= 50.0 when lon is >= 120.0 and <= 150.0 => "jma_seamless",
-                // Australia and New Zealand - BOM model
-                >= -48.0 and <= -10.0 when lon is >= 110.0 and <= 180.0 => "bom_access_global",
+                // CONUS - NBM blends multiple models for full 7-day probabilistic guidance.
+                >= 24.0 and <= 49.5 when lon is >= -125.0 and <= -66.0
+                    => "ncep_nbm_conus",
+
+                // UK / Ireland
+                // UKMO Seamless blends the 2 km UK deterministic model with the global for 7-day range.
+                >= 49.0 and <= 61.0 when lon is >= -11.0 and <= 3.0
+                    => "ukmo_seamless",
+
+                // France
+                // Météo-France Seamless blends AROME + ARPEGE for full 7-day range.
+                >= 41.0 and <= 52.0 when lon is >= -6.0 and <= 10.0
+                    => "meteofrance_seamless",
+
+                // Central Europe
+                // ICON Seamless blends ICON-D2 + ICON-EU + ICON-Global for full 7-day range.
+                >= 45.0 and <= 56.0 when lon is >= 5.0 and <= 15.5
+                    => "icon_seamless",
+
+                // Canada
+                // GEM Seamless blends HRDPS + RDPS + GDPS for full 7-day range.
+                >= 41.0 and <= 84.0 when lon is >= -141.0 and <= -52.0
+                    => "gem_seamless",
+
+                // Japan
+                // JMA Seamless blends MSM + GSM for full 7-day range.
+                >= 20.0 and <= 50.0 when lon is >= 120.0 and <= 150.0
+                    => "jma_seamless",
+
+                // Australia / New Zealand
+                // ECMWF IFS 0.25° global deterministic model: reliable data for all three
+                // endpoints where bom_access_global returns null-valued arrays.
+                >= -48.0 and <= -10.0 when lon is >= 110.0 and <= 180.0
+                    => "ecmwf_ifs025",
+
                 _ => "gfs_seamless"
             };
         }
 
         /// <summary>
         /// Determines the best Open-Meteo model for daily forecasts based on location.
-        /// Selects models optimized for medium to long-range forecast accuracy.
         /// </summary>
-        /// <param name="latitude">The latitude as a string.</param>
-        /// <param name="longitude">The longitude as a string.</param>
-        /// <returns>The model name to use for the API request.</returns>
+        /// <param name="latitude">The latitude.</param>
+        /// <param name="longitude">The longitude.</param>
+        /// <returns></returns>
         private static string GetBestDailyForecastModel(string latitude, string longitude)
         {
-            if (!double.TryParse(latitude, out double lat) || !double.TryParse(longitude, out double lon))
-                return "gfs_seamless"; // Global fallback
+            if (!double.TryParse(latitude, out var lat) || !double.TryParse(longitude, out var lon))
+            {
+                return "gfs_seamless";
+            }
 
-            // Use region-specific models for better accuracy in daily forecasts
             return lat switch
             {
-                // Continental United States (CONUS) - NBM blends multiple models for superior accuracy
-                >= 24.0 and <= 49.5 when lon is >= -125.0 and <= -66.0 => "ncep_nbm_conus",
-                // United Kingdom and Ireland - UK Met Office
-                >= 49.0 and <= 61.0 when lon is >= -11.0 and <= 3.0 => "ukmo_seamless",
-                // France and nearby regions - Météo-France
-                >= 41.0 and <= 52.0 when lon is >= -6.0 and <= 10.0 => "meteofrance_seamless",
-                // Europe - ECMWF IFS is world-leading for medium-range forecasts
-                >= 35.0 and <= 72.0 when lon is >= -15.0 and <= 45.0 => "ecmwf_ifs025",
-                // Canada - GEM model
-                >= 41.0 and <= 84.0 when lon is >= -141.0 and <= -52.0 => "gem_seamless",
-                // Japan - JMA model
-                >= 20.0 and <= 50.0 when lon is >= 120.0 and <= 150.0 => "jma_seamless",
-                // Australia and New Zealand - BOM model
-                >= -48.0 and <= -10.0 when lon is >= 110.0 and <= 180.0 => "bom_access_global",
-                // Africa - GFS provides broad global coverage
-                >= -35.0 and <= 38.0 when lon is >= -18.0 and <= 52.0 => "gfs_seamless",
-                // Asia (excluding Japan) - GFS provides broad global coverage
-                >= -10.0 and <= 55.0 when lon is >= 60.0 and <= 150.0 => "gfs_seamless",
-                // South America - GFS for broad coverage
-                >= -56.0 and <= 13.0 when lon is >= -82.0 and <= -34.0 => "gfs_seamless",
+                // CONUS - NBM blends multiple models for full 7-day probabilistic guidance.
+                >= 24.0 and <= 49.5 when lon is >= -125.0 and <= -66.0
+                    => "ncep_nbm_conus",
+
+                // UK / Ireland
+                // UKMO Seamless blends the 2 km UK deterministic model with the global for full range.
+                >= 49.0 and <= 61.0 when lon is >= -11.0 and <= 3.0
+                    => "ukmo_seamless",
+
+                // France
+                // Météo-France Seamless blends AROME + ARPEGE for full daily range.
+                >= 41.0 and <= 52.0 when lon is >= -6.0 and <= 10.0
+                    => "meteofrance_seamless",
+
+                // Central Europe
+                // ICON Seamless blends ICON-D2 + ICON-EU + ICON-Global for full daily range.
+                >= 45.0 and <= 56.0 when lon is >= 5.0 and <= 15.5
+                    => "icon_seamless",
+
+                // Canada
+                // Canada
+                // GEM Seamless blends HRDPS + RDPS + GDPS for full daily range.
+                >= 41.0 and <= 84.0 when lon is >= -141.0 and <= -52.0
+                    => "gem_seamless",
+
+                // Japan
+                // JMA Seamless blends MSM + GSM for full daily range.
+                >= 20.0 and <= 50.0 when lon is >= 120.0 and <= 150.0
+                    => "jma_seamless",
+
+                // Australia / New Zealand
+                // BOM ACCESS Global is the 12 km global model (~7 days).
+                >= -48.0 and <= -10.0 when lon is >= 110.0 and <= 180.0
+                    => "bom_access_global",
+
+                // Africa / Asia / South America - GFS is the best available global model.
                 _ => "gfs_seamless"
             };
         }
@@ -684,6 +875,7 @@ namespace Xcalibur.Weather.Services
     [JsonSerializable(typeof(DailyWeatherResponse))]
     [JsonSerializable(typeof(CurrentAirQualityResponse))]
     [JsonSerializable(typeof(HourlyAirQualityResponse))]
+    [JsonSerializable(typeof(ShortTermForecastResponse))]
     [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
     internal partial class OpenMeteoJsonContext : JsonSerializerContext { }
 }

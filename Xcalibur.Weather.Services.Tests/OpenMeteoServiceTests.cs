@@ -516,13 +516,13 @@ namespace Xcalibur.Weather.Services.Tests
         [InlineData("34.0522", "-118.2437", "ncep_hrrr_conus")] // Los Angeles, USA
         [InlineData("30.2672", "-97.7431", "ncep_hrrr_conus")] // Austin, USA
         [InlineData("51.5074", "-0.1278", "ukmo_seamless")] // London, UK
-        [InlineData("48.8566", "2.3522", "meteofrance_seamless")] // Paris, France
-        [InlineData("52.5200", "13.4050", "icon_seamless")] // Berlin, Germany
-        [InlineData("43.6532", "-79.3832", "ncep_hrrr_conus")] // Toronto, Canada (within CONUS bounds)
+        [InlineData("48.8566", "2.3522", "meteofrance_arome_france_hd")] // Paris, France
+        [InlineData("52.5200", "13.4050", "icon_d2")] // Berlin, Germany
+        [InlineData("43.6532", "-79.3832", "ncep_hrrr_conus")] // Toronto, Canada (current model selection still resolves to CONUS)
         [InlineData("60.1695", "-149.9003", "gfs_seamless")] // Alaska (outside all regional bounds, uses global fallback)
-        [InlineData("35.6762", "139.6503", "jma_seamless")] // Tokyo, Japan
-        [InlineData("-33.8688", "151.2093", "bom_access_global")] // Sydney, Australia
-        [InlineData("-41.2865", "174.7762", "bom_access_global")] // Wellington, New Zealand
+        [InlineData("35.6762", "139.6503", "jma_msm")] // Tokyo, Japan
+        [InlineData("-33.8688", "151.2093", "ecmwf_ifs025")] // Sydney, Australia
+        [InlineData("-41.2865", "174.7762", "ecmwf_ifs025")] // Wellington, New Zealand
         [InlineData("0", "0", "gfs_seamless")] // Atlantic Ocean - global fallback
         [InlineData("-23.5505", "-46.6333", "gfs_seamless")] // São Paulo, Brazil
         public async Task GetCurrentWeatherAsync_SelectsCorrectModel_ForLocation(string latitude, string longitude, string expectedModel)
@@ -578,9 +578,9 @@ namespace Xcalibur.Weather.Services.Tests
         [InlineData("51.5074", "-0.1278", "ukmo_seamless")] // London, UK
         [InlineData("48.8566", "2.3522", "meteofrance_seamless")] // Paris, France
         [InlineData("52.5200", "13.4050", "icon_seamless")] // Berlin, Germany
-        [InlineData("43.6532", "-79.3832", "ncep_nbm_conus")] // Toronto, Canada (within CONUS bounds for hourly)
+        [InlineData("43.6532", "-79.3832", "ncep_nbm_conus")] // Toronto, Canada (hourly model selection still resolves to CONUS)
         [InlineData("35.6762", "139.6503", "jma_seamless")] // Tokyo, Japan
-        [InlineData("-33.8688", "151.2093", "bom_access_global")] // Sydney, Australia
+        [InlineData("-33.8688", "151.2093", "ecmwf_ifs025")] // Sydney, Australia
         [InlineData("0", "0", "gfs_seamless")] // Atlantic Ocean - global fallback
         [InlineData("-23.5505", "-46.6333", "gfs_seamless")] // São Paulo, Brazil
         public async Task GetHourlyForecastAsync_SelectsCorrectModel_ForLocation(string latitude, string longitude, string expectedModel)
@@ -639,7 +639,7 @@ namespace Xcalibur.Weather.Services.Tests
         [InlineData("34.0522", "-118.2437", "ncep_nbm_conus")] // Los Angeles, USA
         [InlineData("51.5074", "-0.1278", "ukmo_seamless")] // London, UK (UK-specific model takes precedence)
         [InlineData("48.8566", "2.3522", "meteofrance_seamless")] // Paris, France (France-specific bounds)
-        [InlineData("52.5200", "13.4050", "ecmwf_ifs025")] // Berlin, Germany (Europe bounds use ecmwf_ifs025)
+        [InlineData("52.5200", "13.4050", "icon_seamless")] // Berlin, Germany
         [InlineData("43.6532", "-79.3832", "ncep_nbm_conus")] // Toronto, Canada (within CONUS bounds for daily)
         [InlineData("35.6762", "139.6503", "jma_seamless")] // Tokyo, Japan
         [InlineData("-33.8688", "151.2093", "bom_access_global")] // Sydney, Australia

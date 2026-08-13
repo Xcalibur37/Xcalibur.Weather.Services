@@ -215,7 +215,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("test query", "us", CancellationToken.None);
+            var result = await service.GetLocationsAsync("test query", "en-US", "us", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();

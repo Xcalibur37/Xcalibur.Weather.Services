@@ -21,14 +21,15 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 
 ## Latest Updates
 
-- **Package version**: `1.0.23`
-- **Models package dependency**: `1.0.21`
+- **Package version**: `1.1.0`
+- **Models package dependency**: `1.1.0`
 - **Target framework**: .NET 10.0
-- **Latest release**: OpenMeteo functions allow for historic data retrieval by specifying forecastDays and pastDays parameters
+- **Latest release**: Added regional observation services with centralized weather observation routing by latitude/longitude, plus expanded OpenMeteo historic forecast and hourly air quality support
 - Added `AtmosporeService` for pollen forecast data from Atmospore API
 - Added `WeatherAlertService` for multi-provider weather alerts (Meteoalarm, NWS, GDACS, Environment Canada, BOM Australia, EMSC, DWD)
-- Services moved to flat namespace structure (`Xcalibur.Weather.Services`)
-- **All 101 unit tests passing** with comprehensive coverage across all services
+- Added `WeatherObservationService` orchestration with regional providers and METAR fallback
+- Added observation providers for NWS, ECCC, DWD, JMA, BOM fallback, Met Office fallback, Météo-France fallback, and global METAR
+- **All 113 unit tests passing** with comprehensive coverage across all services
 
 ## 📋 Table of Contents
 
@@ -44,6 +45,7 @@ A comprehensive .NET library providing HTTP client services for weather-related 
   - [IpGeoService](#ipgeoservice)
   - [AtmosporeService](#atmosporeservice)
   - [WeatherAlertService](#weatheralertservice)
+  - [WeatherObservationService](#weatherobservationservice)
   - [SunriseSunsetService](#sunrisesunsetservice)
   - [OpenStreetMapService](#openstreetmapservice)
 - [Usage](#-usage)
@@ -53,6 +55,7 @@ A comprehensive .NET library providing HTTP client services for weather-related 
   - [IpGeo Examples](#ipgeo-examples)
   - [Atmospore Examples](#atmospore-examples)
   - [WeatherAlert Examples](#weatheralert-examples)
+  - [Weather Observation Examples](#weather-observation-examples)
   - [SunriseSunset Examples](#sunrisesunset-examples)
   - [OpenStreetMap Examples](#openstreetmap-examples)
 - [API Endpoints](#-api-endpoints)
@@ -84,10 +87,10 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 ## 🔧 Technology
 
 - **Target Framework**: .NET 10.0
-- **Current Package Version**: 1.0.24
+- **Current Package Version**: 1.1.0
 - **Dependencies**:
-  - Microsoft.Extensions.Hosting (v10.0.10) - For logging and dependency injection abstractions
-  - Xcalibur.Weather.Models (v1.0.21) - Shared models and DTOs
+  - Microsoft.Extensions.Hosting (v10.0.11) - For logging and dependency injection abstractions
+  - Xcalibur.Weather.Models (v1.1.0) - Shared models and DTOs
 - **Features**:
   - Implicit usings enabled
   - Nullable reference types enabled
@@ -130,7 +133,7 @@ Install-Package Xcalibur.Weather.Services
 Or add to your project file:
 
 ```xml
-<PackageReference Include="Xcalibur.Weather.Services" Version="1.0.24" />
+<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.0" />
 ```
 
 ## 🌦️ Services
@@ -142,9 +145,10 @@ The `OpenMeteoService` provides access to Open-Meteo weather APIs, offering comp
 **Key Features:**
 - Current weather conditions
 - Current air quality index (AQI)
-- 48-hour hourly forecasts
+- Hourly forecasts with configurable `forecastDays` and `pastDays`
 - Multi-day daily forecasts
-- Historical weather data (yesterday)
+- Historical weather data and configurable historic retrieval
+- Hourly air quality forecasts
 
 **Supported Data Points:**
 - Temperature (current, apparent, min/max)
@@ -203,8 +207,19 @@ The `WeatherAlertService` aggregates weather alerts from multiple international 
 - **BOM Australia**: Australian weather warnings by state code
 - **EMSC** (European-Mediterranean Seismological Centre): Earthquake alerts by coordinates and radius
 - **DWD** (Deutscher Wetterdienst): German weather warnings
-- **Combined alerts**: Fetch from multiple sources simultaneously
 - Automatic User-Agent header management for provider compatibility
+
+### WeatherObservationService
+
+The `WeatherObservationService` provides centralized nearest-observation lookup based on latitude and longitude, automatically selecting the appropriate regional service and falling back to METAR where needed.
+
+**Key Features:**
+- Region-aware observation routing from coordinates
+- Unified `WeatherObservation` response model
+- Regional providers for United States, Canada, Germany, Japan, UK, France, Australia, and global fallback
+- Automatic METAR fallback when regional data is unavailable
+- Local timestamp normalization based on station longitude
+- Support for retrieving a single nearest observation or a list wrapper for future multi-station expansion
 
 ### SunriseSunsetService
 
@@ -252,7 +267,7 @@ var openStreetMapService = new OpenStreetMapService(httpClient, loggerFactory.Cr
 #### Get Current Weather
 
 ```csharp
-var currentWeather = await openMeteoService.GetCurrentWeatherAsync("40.7128", "-74.0060");
+var currentWeather = await openMeteoService.GetCurrentWeatherAsync("40.7128", "-74.0060", cancellationToken: CancellationToken.None);
 
 if (currentWeather?.Current != null)
 {
@@ -278,7 +293,7 @@ if (airQuality?.Current != null)
 #### Get Hourly Forecast
 
 ```csharp
-var hourlyForecast = await openMeteoService.GetHourlyForecastAsync("40.7128", "-74.0060");
+var hourlyForecast = await openMeteoService.GetHourlyForecastAsync("40.7128", "-74.0060", 2, 0, cancellationToken: CancellationToken.None);
 
 if (hourlyForecast?.Hourly != null)
 {
@@ -293,7 +308,7 @@ if (hourlyForecast?.Hourly != null)
 
 ```csharp
 // Get 7-day forecast
-var dailyForecast = await openMeteoService.GetDailyForecastAsync("40.7128", "-74.0060", 7);
+var dailyForecast = await openMeteoService.GetDailyForecastAsync("40.7128", "-74.0060", 7, 0, cancellationToken: CancellationToken.None);
 
 if (dailyForecast?.Daily != null)
 {
@@ -333,6 +348,7 @@ var yesterday = DateTime.UtcNow.AddDays(-1);
 var historicalDaily = await openMeteoService.GetYesterdayDailyForecastAsync(
     "40.7128", 
     "-74.0060", 
+    yesterday.ToString("yyyy-MM-dd"),
     yesterday.ToString("yyyy-MM-dd"));
 
 if (historicalDaily?.Daily != null)
@@ -486,35 +502,6 @@ var weatherAlertService = new WeatherAlertService(
     loggerFactory.CreateLogger<WeatherAlertService>());
 ```
 
-#### Get Combined Alerts from All Sources
-
-```csharp
-var combinedAlerts = await weatherAlertService.GetCombinedAlertsAsync(
-    "40.7128",  // latitude
-    "-74.0060", // longitude
-    "ON",       // province/state code
-    "NSW",      // Australian state code
-    100);       // radius in km for earthquake alerts
-
-if (combinedAlerts != null)
-{
-    if (combinedAlerts.MeteoalarmAlerts != null)
-    {
-        Console.WriteLine($"Meteoalarm Alerts: {combinedAlerts.MeteoalarmAlerts.Count}");
-    }
-
-    if (combinedAlerts.NwsAlerts != null)
-    {
-        Console.WriteLine($"NWS Alerts: {combinedAlerts.NwsAlerts.Features?.Count ?? 0}");
-    }
-
-    if (combinedAlerts.GdacsAlerts != null)
-    {
-        Console.WriteLine($"GDACS Events: {combinedAlerts.GdacsAlerts.Item?.Count ?? 0}");
-    }
-}
-```
-
 #### Get Meteoalarm Alerts (European)
 
 ```csharp
@@ -524,7 +511,7 @@ var meteoalarmAlerts = await weatherAlertService.GetMeteoalarmAlertsAsync(
 
 if (meteoalarmAlerts != null)
 {
-    Console.WriteLine($"Found {meteoalarmAlerts.Count} Meteoalarm alerts");
+    Console.WriteLine($"Found {meteoalarmAlerts.Alerts?.Count ?? 0} Meteoalarm alerts");
 }
 ```
 
@@ -541,15 +528,17 @@ if (nwsAlerts?.Features != null)
     {
         Console.WriteLine($"Event: {feature.Properties?.Event}");
         Console.WriteLine($"Severity: {feature.Properties?.Severity}");
-        Console.WriteLine($"Description: {feature.Properties?.Description}");
     }
 }
 ```
 
-#### Get Environment Canada Alerts
+#### Get BOM Australia Alerts
 
 ```csharp
-var canadaAlerts = await weatherAlertService.GetEnvironmentCanadaAlertsAsync("ON"); // Ontario
+var canadaAlerts = await weatherAlertService.GetEnvironmentCanadaAlertsAsync(
+    "43.6532",
+    "-79.3832",
+    "ON");
 
 if (canadaAlerts?.Channel?.Item != null)
 {
@@ -564,11 +553,51 @@ if (canadaAlerts?.Channel?.Item != null)
 #### Get BOM Australia Alerts
 
 ```csharp
-var bomAlerts = await weatherAlertService.GetBomAlertsAsync("NSW"); // New South Wales
+var bomAlerts = await weatherAlertService.GetBomAlertsAsync(
+    "-33.8688",
+    "151.2093",
+    "NSW");
 
 if (bomAlerts?.Warnings != null)
 {
-    Console.WriteLine($"Found {bomAlerts.Warnings.Count} BOM warnings");
+    foreach (var warning in bomAlerts.Warnings)
+    {
+        Console.WriteLine($"Warning: {warning.Title}");
+    }
+}
+```
+
+### Weather Observation Examples
+
+#### Setup
+
+```csharp
+using Xcalibur.Weather.Services.Observation;
+
+var metarService = new MetarObservationService(httpClient, loggerFactory.CreateLogger<MetarObservationService>());
+var weatherObservationService = new WeatherObservationService(
+    loggerFactory.CreateLogger<WeatherObservationService>(),
+    new NwsObservationService(httpClient, loggerFactory.CreateLogger<NwsObservationService>()),
+    new EcccObservationService(httpClient, loggerFactory.CreateLogger<EcccObservationService>()),
+    new MetOfficeObservationService(httpClient, loggerFactory.CreateLogger<MetOfficeObservationService>(), metarService),
+    new DwdObservationService(httpClient, loggerFactory.CreateLogger<DwdObservationService>(), metarService),
+    new MeteoFranceObservationService(httpClient, loggerFactory.CreateLogger<MeteoFranceObservationService>(), metarService),
+    new JmaObservationService(httpClient, loggerFactory.CreateLogger<JmaObservationService>(), metarService),
+    new BomObservationService(httpClient, loggerFactory.CreateLogger<BomObservationService>(), metarService),
+    metarService);
+```
+
+#### Get Nearest Observation
+
+```csharp
+var observation = await weatherObservationService.GetObservationAsync(39.4300996, -77.804161);
+
+if (observation != null)
+{
+    Console.WriteLine($"Station: {observation.StationId} - {observation.StationName}");
+    Console.WriteLine($"Region: {observation.Region}");
+    Console.WriteLine($"Source: {observation.Source}");
+    Console.WriteLine($"Temperature: {observation.TemperatureCelsius}°C");
 }
 ```
 
@@ -630,6 +659,7 @@ var openStreetMapService = new OpenStreetMapService(
 ```csharp
 var locations = await openStreetMapService.GetLocationsAsync(
     "1600 Pennsylvania Avenue NW, Washington, DC",
+    "en-US",
     "us");
 
 if (locations != null)
@@ -694,8 +724,8 @@ if (locations != null)
 ## 📚 Dependencies
 
 - **.NET 10.0**: Target framework
-- **Microsoft.Extensions.Hosting** (v10.0.10): For hosting, logging, and dependency injection abstractions
-- **Xcalibur.Weather.Models** (v1.0.18): Shared models and DTOs for weather data
+- **Microsoft.Extensions.Hosting** (v10.0.11): For hosting, logging, and dependency injection abstractions
+- **Xcalibur.Weather.Models** (v1.1.0): Shared models and DTOs for weather data
 
 ## 🧪 Testing
 
@@ -715,13 +745,13 @@ All tests use:
 
 ### Test Statistics
 
-- **Total Tests**: 101
+- **Total Tests**: 113
 - **Status**: ✅ All passing
 - **Coverage**: Comprehensive unit tests for all services
 
 ### Current Test Coverage
 
-**OpenMeteoServiceTests** (58 tests)
+**OpenMeteoServiceTests**
 - Current weather deserialization and validation
 - Current and hourly air quality data retrieval (US and EU AQI metrics)
 - Hourly air quality forecasts with configurable time ranges
@@ -752,25 +782,30 @@ All tests use:
 - Error handling for bad requests
 - Invalid JSON response handling
 
-**WeatherAlertServiceTests** (10 tests)
-- Multi-provider alert aggregation
+**WeatherAlertServiceTests**
 - Individual provider alert retrieval (Meteoalarm, NWS, GDACS, Environment Canada, BOM, EMSC, DWD)
 - User-Agent header management
 - Error handling for all alert sources
-- Combined alert fetching from multiple sources
 
-**SunriseSunsetServiceTests** (3 tests)
+**ObservationServicesTests**
+- Region resolution by latitude/longitude
+- METAR nearest observation selection and widening search behavior
+- NWS-backed nearest observation routing
+- Regional fallback to METAR when provider requests fail
+- Station-local timestamp normalization
+
+**SunriseSunsetServiceTests**
 - Sunrise and sunset data deserialization
 - Error handling for non-success responses
 - Invalid JSON response handling
 
-**OpenStreetMapServiceTests** (5 tests)
+**OpenStreetMapServiceTests**
 - Location search and geocoding
 - User-Agent header management (default, preservation)
 - Error handling for bad requests
 - Invalid JSON response handling
 
-**ErrorHandlingTests** (8 tests)
+**ErrorHandlingTests**
 - Comprehensive HTTP exception handling across all services
 - Network error resilience validation
 - Timeout and cancellation behavior
@@ -783,6 +818,20 @@ Xcalibur.Weather.Services/
 ├── AtmosporeService.cs
 ├── GeocodioService.cs
 ├── IpGeoService.cs
+├── Observation/
+│   ├── BomObservationService.cs
+│   ├── DwdObservationService.cs
+│   ├── EcccObservationService.cs
+│   ├── JmaObservationService.cs
+│   ├── MetarObservationService.cs
+│   ├── MeteoFranceObservationService.cs
+│   ├── MetOfficeObservationService.cs
+│   ├── NwsObservationService.cs
+│   ├── ObservationHelper.cs
+│   ├── ObservationRegionResolver.cs
+│   ├── ObservationServiceBase.cs
+│   ├── WeatherObservationService.cs
+│   └── ARCHITECTURE.md
 ├── OpenMeteoService.cs
 ├── OpenStreetMapService.cs
 ├── SunriseSunsetService.cs
@@ -795,6 +844,7 @@ Xcalibur.Weather.Services.Tests/
 ├── GeocodioServiceTests.cs
 ├── IpGeoServiceTests.cs
 ├── OpenMeteoServiceTests.cs
+├── ObservationServicesTests.cs
 ├── OpenStreetMapServiceTests.cs
 ├── SunriseSunsetServiceTests.cs
 ├── WeatherAlertServiceTests.cs
@@ -828,7 +878,7 @@ try
     var weather = await openMeteoService.GetCurrentWeatherAsync(
         "40.7128", 
         "-74.0060", 
-        cts.Token);
+        cancellationToken: cts.Token);
 }
 catch (OperationCanceledException)
 {
@@ -845,7 +895,7 @@ catch (OperationCanceledException)
 5. **Respect Provider Policies**: Be mindful of rate limits and usage policies for Geocodio, IpGeo, Atmospore, SunriseSunset.io, and OpenStreetMap Nominatim
 6. **Secure API Keys**: Store API keys in secure configuration (Azure Key Vault, user secrets, etc.)
 7. **Set a User-Agent When Needed**: OpenStreetMap Nominatim and NWS require a meaningful `User-Agent`; services set defaults if one is not already present
-8. **Aggregate Alerts Efficiently**: Use `GetCombinedAlertsAsync` to fetch from multiple weather alert sources in parallel
+8. **Route Observation Queries by Region**: Use `WeatherObservationService` to select the best regional observation provider from coordinates and fall back to METAR when necessary
 
 ## 🔐 API Key Management
 
@@ -884,8 +934,16 @@ set ATMOSPORE_API_KEY=your_key_here
 
 ## 📜 Version History
 
-### v1.0.24 (Current)
-- OpenMeteo functions allow for historic data retrieval by specifying forecastDays and pastDays parameters
+### v1.1.0 (Current)
+- Added `WeatherObservationService` for centralized nearest-observation routing by latitude/longitude
+- Added regional observation providers for NWS, ECCC, DWD, JMA, and METAR-based global fallback support
+- Added observation fallback patterns for UK, France, and Australia through METAR-backed regional services
+- Expanded OpenMeteo support for historic forecast retrieval and hourly air quality scenarios
+- Updated package dependencies and documentation to current versions
+- Added and updated tests with **113 passing tests** across the solution
+
+### v1.0.24
+- OpenMeteo functions allow for historic data retrieval by specifying `forecastDays` and `pastDays` parameters
 - Enhanced flexibility for weather forecast queries with historic data support
 - Improved consistency across OpenMeteo API methods
 
@@ -936,7 +994,6 @@ set ATMOSPORE_API_KEY=your_key_here
 
 ### v1.0.7
 - Added multi-source weather alert aggregation support
-- Introduced `GetCombinedAlertsAsync` for unified alert handling
 - Enhanced alert service provider coverage
 
 ### v1.0.6

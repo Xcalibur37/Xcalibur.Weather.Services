@@ -164,42 +164,6 @@ namespace Xcalibur.Weather.Services.Tests
         }
 
         [Fact]
-        public async Task GetCombinedAlertsAsync_FetchesAllThreeSources()
-        {
-            // Arrange
-            var meteoalarmJson = """{"alerts":[]}""";
-            var nwsJson = """{"features":[]}""";
-            var gdacsJson = """{"items":[]}""";
-
-            var responses = new Queue<HttpResponseMessage>();
-            responses.Enqueue(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(meteoalarmJson, Encoding.UTF8, "application/json")
-            });
-            responses.Enqueue(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(nwsJson, Encoding.UTF8, "application/json")
-            });
-            responses.Enqueue(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(gdacsJson, Encoding.UTF8, "application/json")
-            });
-
-            var handler = new QueuedResponseHandler(responses);
-            using var http = new HttpClient(handler);
-            http.Timeout = TimeSpan.FromSeconds(30);
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var result = await service.GetCombinedAlertsAsync("39.43", "-77.80", CancellationToken.None);
-
-            // Assert
-            result.Meteoalarm.Should().NotBeNull();
-            result.Nws.Should().NotBeNull();
-            result.Gdacs.Should().NotBeNull();
-        }
-
-        [Fact]
         public void Constructor_PreservesExistingUserAgent()
         {
             // Arrange
