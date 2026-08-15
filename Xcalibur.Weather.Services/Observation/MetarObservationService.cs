@@ -128,11 +128,7 @@ public class MetarObservationService
     private static WeatherObservation? MapToWeatherObservation(MetarProperties obs, double distanceKm)
     {
         // Parse visibility — METAR reports in statute miles; convert to km
-        double? visibilityKm = null;
-        if (!string.IsNullOrEmpty(obs.Visib) && double.TryParse(obs.Visib, out var vis))
-        {
-            visibilityKm = vis * 1.60934;
-        }
+        double? visibilityKm = obs.Visib.HasValue ? obs.Visib.Value * 1.60934 : null;
 
         // Calculate relative humidity from temp + dew point when both are present
         double? relativeHumidity = null;

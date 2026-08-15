@@ -3,6 +3,7 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xcalibur.Weather.Models.Implementation.Observations;
+using Xcalibur.Weather.Models.Testing;
 using Xcalibur.Weather.Services.Observation;
 
 namespace Xcalibur.Weather.Services.Tests
@@ -94,6 +95,49 @@ namespace Xcalibur.Weather.Services.Tests
         }
 
         [Fact]
+        public async Task MetarObservationService_GetObservationAsync_HandlesNumericVisib()
+        {
+            // Regression: METAR API can return visib as a JSON number, not a string.
+            var json =
+                """
+                [
+                  {
+                    "icaoId": "KMRB",
+                    "name": "Eastern WV Regional",
+                    "lat": 39.4001,
+                    "lon": -77.9847,
+                    "elev": 230.0,
+                    "temp": 22.0,
+                    "dewp": 12.0,
+                    "wdir": 270,
+                    "wspd": 8,
+                    "visib": 10,
+                    "altim": 1018.0,
+                    "slp": 1016.0,
+                    "cover": "FEW",
+                    "obsTime": 1717200000
+                  }
+                ]
+                """;
+
+            var handler = new RoutingHandler((_, _) =>
+                new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                });
+
+            using var http = new HttpClient(handler);
+            http.Timeout = TimeSpan.FromSeconds(30);
+            var service = new MetarObservationService(http, NullLogger.Instance);
+
+            var result = await service.GetObservationAsync(39.4301, -77.8042, CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result!.StationId.Should().Be("KMRB");
+            result.VisibilityKm.Should().BeApproximately(16.0934, 0.0001);
+        }
+
+        [Fact]
         public async Task MetarObservationService_GetObservationAsync_WidensSearch_WhenInitialResponseHasNoContent()
         {
             var json =
@@ -130,6 +174,113 @@ namespace Xcalibur.Weather.Services.Tests
             result.Should().NotBeNull();
             result!.StationId.Should().Be("EGLL");
             handler.CallCount.Should().Be(2);
+        }
+
+        [Fact]
+        public async Task NwsObservationService_GetObservationAsync_ReturnsObservation_WhenResponsesAreValid()
+        {
+            var pointsJson =
+                """
+                {
+                  "properties": {
+                    "observationStations": "https://api.weather.gov/gridpoints/LWX/96,70/stations"
+                  }
+                }
+                """;
+
+            var stationsJson =
+                """
+                {
+                  "features": [
+                    {
+                      "id": "https://api.weather.gov/stations/KMRB",
+                      "properties": {
+                        "stationIdentifier": "KMRB",
+                        "name": "Eastern WV Regional",
+                        "elevation": { "value": 168.0 },
+                        "distance": { "value": 1520.0 }
+                      },
+                      "geometry": {
+                        "type": "Point",
+                        "coordinates": [-77.9846, 39.4019]
+                      }
+                    }
+                  ]
+                }
+                """;
+
+            var observationJson =
+                """
+                {
+                  "properties": {
+                    "timestamp": "2026-08-14T22:49:33-04:00",
+                    "textDescription": "Clear",
+                    "temperature": { "value": 27.2 },
+                    "dewpoint": { "value": 18.1 },
+                    "windDirection": { "value": 240.0 },
+                    "windSpeed": { "value": 14.8 },
+                    "windGust": { "value": 22.2 },
+                    "seaLevelPressure": { "value": 101580.0 },
+                    "visibility": { "value": 16093.4 },
+                    "relativeHumidity": { "value": 58.0 },
+                    "precipitationLastHour": { "value": 0.0 },
+                    "cloudLayers": [
+                      { "amount": "CLR" }
+                    ]
+                  }
+                }
+                """;
+
+            var handler = new RoutingHandler((request, _) =>
+            {
+                var uri = request.RequestUri!.ToString();
+
+                if (uri.Contains("/points/", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(pointsJson, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                if (uri.Contains("/stations", StringComparison.OrdinalIgnoreCase)
+                    && !uri.Contains("/observations/latest", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(stationsJson, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                if (uri.Contains("/observations/latest", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(observationJson, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            });
+
+            using var http = new HttpClient(handler)
+            {
+                Timeout = TimeSpan.FromSeconds(30)
+            };
+
+            var service = new NwsObservationService(http, NullLogger.Instance);
+
+            var result = await service.GetObservationAsync(39.4301, -77.8042, CancellationToken.None);
+
+            result.Should().NotBeNull();
+            result!.StationId.Should().Be("KMRB");
+            result.Source.Should().Be("NWS");
+            result.Region.Should().Be(WeatherRegion.UnitedStates);
+            result.Timestamp.Should().Be(DateTimeOffset.Parse("2026-08-14T22:49:33-04:00"));
+            result.VisibilityKm.Should().BeApproximately(16.0934, 0.0001);
+            result.PressureHpa.Should().BeApproximately(1015.8, 0.0001);
+            result.DistanceKm.Should().BeApproximately(1.52, 0.0001);
+            result.CloudCover.Should().Be("Clear");
         }
 
         [Fact]

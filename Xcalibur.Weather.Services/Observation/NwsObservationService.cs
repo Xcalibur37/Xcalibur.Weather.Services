@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Xcalibur.Weather.Models.Implementation.Observations;
 using Xcalibur.Weather.Models.Services.Observations.Nws;
@@ -101,7 +102,7 @@ public class NwsObservationService
 
             // Read the response content as a stream and deserialize it
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var pointsResponse = await JsonSerializer.DeserializeAsync<NwsPointsResponse>(stream, cancellationToken: cancellationToken);
+            var pointsResponse = await JsonSerializer.DeserializeAsync(stream, NwsJsonContext.Default.NwsPointsResponse, cancellationToken);
 
             // Return the observation stations URL from the points response
             return pointsResponse?.Properties?.ObservationStations;
@@ -140,7 +141,7 @@ public class NwsObservationService
 
             // Read the response content as a stream and deserialize it
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var stationsResponse = await JsonSerializer.DeserializeAsync<NwsStationsResponse>(stream, cancellationToken: cancellationToken);
+            var stationsResponse = await JsonSerializer.DeserializeAsync(stream, NwsJsonContext.Default.NwsStationsResponse, cancellationToken);
 
             // Return the first station (they're ordered by distance)
             return stationsResponse?.Features?.FirstOrDefault();
@@ -187,7 +188,7 @@ public class NwsObservationService
 
             // Read the response content as a stream and deserialize it
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var obsResponse = await JsonSerializer.DeserializeAsync<NwsObservationResponse>(stream, cancellationToken: cancellationToken);
+            var obsResponse = await JsonSerializer.DeserializeAsync(stream, NwsJsonContext.Default.NwsObservationResponse, cancellationToken);
 
             // Map the NWS observation response to our WeatherObservation model
             return MapToWeatherObservation(obsResponse, station);
@@ -312,3 +313,9 @@ public class NwsObservationService
             : string.Join(", ", amounts);
     }
 }
+
+[JsonSerializable(typeof(NwsPointsResponse))]
+[JsonSerializable(typeof(NwsStationsResponse))]
+[JsonSerializable(typeof(NwsObservationResponse))]
+[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
+internal partial class NwsJsonContext : JsonSerializerContext { }
