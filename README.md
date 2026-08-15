@@ -21,17 +21,19 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 
 ## Latest Updates
 
-- **Package version**: `1.1.3`
+- **Package version**: `1.1.4`
 - **Models package dependency**: `1.1.3`
 - **Target framework**: .NET 10.0
-- **Latest release**: Added regional observation services with centralized weather observation routing by latitude/longitude, expanded OpenMeteo historic forecast and hourly air quality support, and hardened observation deserialization for NWS and METAR payload variations
+- **Latest release**: Hardened NWS and METAR observation deserialization for Native AOT and payload variability, optimized METAR observation lookup, and expanded observation regression coverage
 - Added `AtmosporeService` for pollen forecast data from Atmospore API
 - Added `WeatherAlertService` for multi-provider weather alerts (Meteoalarm, NWS, GDACS, Environment Canada, BOM Australia, EMSC, DWD)
 - Added `WeatherObservationService` orchestration with regional providers and METAR fallback
 - Added observation providers for NWS, ECCC, DWD, JMA, BOM fallback, Met Office fallback, Météo-France fallback, and global METAR
 - Added source-generated NWS observation JSON handling for Native AOT compatibility
-- Added METAR visibility handling for numeric and string `visib` payloads
-- **All 115 unit tests passing** with comprehensive coverage across all services
+- Added source-generated METAR observation JSON handling for Native AOT compatibility
+- Added METAR visibility handling for numeric, string, and null `visib` payloads
+- Optimized METAR widening-search logic and replaced magic numbers with named constants
+- **All 121 unit tests passing** with comprehensive coverage across all services
 
 ## 📋 Table of Contents
 
@@ -89,7 +91,7 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 ## 🔧 Technology
 
 - **Target Framework**: .NET 10.0
-- **Current Package Version**: 1.1.3
+- **Current Package Version**: 1.1.4
 - **Dependencies**:
   - Microsoft.Extensions.Hosting (v10.0.11) - For logging and dependency injection abstractions
   - Xcalibur.Weather.Models (v1.1.3) - Shared models and DTOs
@@ -135,7 +137,7 @@ Install-Package Xcalibur.Weather.Services
 Or add to your project file:
 
 ```xml
-<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.3" />
+<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.4" />
 ```
 
 ## 🌦️ Services
@@ -747,7 +749,7 @@ All tests use:
 
 ### Test Statistics
 
-- **Total Tests**: 115
+- **Total Tests**: 121
 - **Status**: ✅ All passing
 - **Coverage**: Comprehensive unit tests for all services
 
@@ -793,6 +795,8 @@ All tests use:
 - Region resolution by latitude/longitude
 - METAR nearest observation selection, widening search behavior, and numeric `visib` regression coverage
 - Direct NWS observation deserialization and NWS-backed nearest observation routing
+- METAR non-success, empty-result, and null-visibility handling
+- NWS points, stations, and observation endpoint failure handling
 - Regional fallback to METAR when provider requests fail
 - Station-local timestamp normalization
 
@@ -936,13 +940,20 @@ set ATMOSPORE_API_KEY=your_key_here
 
 ## 📜 Version History
 
-### v1.1.3 (Current)
+### v1.1.4 (Current)
+- Hardened NWS observation deserialization with explicit source-generated JSON metadata coverage for Native AOT compatibility
+- Hardened METAR observation deserialization with source-generated JSON metadata and support for numeric, string, and null visibility payloads
+- Optimized `MetarObservationService` by replacing magic numbers with named constants and correcting widening-search response handling
+- Expanded observation regression coverage for METAR non-success, empty-result, and null-visibility scenarios
+- Expanded NWS regression coverage for points, stations, and latest-observation failure paths
+- Updated package metadata and documentation to current versions
+- Added and updated tests with **121 passing tests** across the solution
+
+### v1.1.3
 - Added `WeatherObservationService` for centralized nearest-observation routing by latitude/longitude
 - Added regional observation providers for NWS, ECCC, DWD, JMA, and METAR-based global fallback support
 - Added observation fallback patterns for UK, France, and Australia through METAR-backed regional services
 - Expanded OpenMeteo support for historic forecast retrieval and hourly air quality scenarios
-- Hardened NWS observation deserialization with source-generated JSON metadata for Native AOT compatibility
-- Improved METAR observation compatibility by accepting numeric and string visibility payloads
 - Updated package dependencies and documentation to current versions
 - Added and updated tests with **115 passing tests** across the solution
 

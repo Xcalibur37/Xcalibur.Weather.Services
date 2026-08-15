@@ -13,7 +13,6 @@ public class NwsObservationService
 {
     private readonly HttpClient _http;
     private readonly ILogger _logger;
-
     private const string PointsUrl = "https://api.weather.gov/points/{0},{1}";
     private const string StationObservationUrl = "https://api.weather.gov/stations/{0}/observations/latest";
 
@@ -274,14 +273,14 @@ public class NwsObservationService
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns></returns>
-    private static double? ConvertToKm(NwsQuantitativeValue? value) => value?.Value == null ? null : value.Value / 1000.0;
+    private static double? ConvertToKm(NwsQuantitativeValue? value) => value?.Value / 1000.0;
 
     /// <summary>
     /// NWS returns precipitation in meters (wmoUnit:m), convert to mm
     /// </summary>
     /// <param name="value">The value.</param>
     /// <returns></returns>
-    private static double? ConvertToMm(NwsQuantitativeValue? value) => value?.Value == null ? null : value.Value * 1000.0;
+    private static double? ConvertToMm(NwsQuantitativeValue? value) => value?.Value * 1000.0;
 
     /// <summary>
     /// Gets the cloud cover description.
@@ -315,7 +314,18 @@ public class NwsObservationService
 }
 
 [JsonSerializable(typeof(NwsPointsResponse))]
+[JsonSerializable(typeof(NwsPointsProperties))]
 [JsonSerializable(typeof(NwsStationsResponse))]
+[JsonSerializable(typeof(NwsStationFeature))]
+[JsonSerializable(typeof(NwsStationProperties))]
+[JsonSerializable(typeof(NwsStationGeometry))]
+[JsonSerializable(typeof(NwsWeatherObservation))]
 [JsonSerializable(typeof(NwsObservationResponse))]
+[JsonSerializable(typeof(NwsObservationProperties))]
+[JsonSerializable(typeof(NwsQuantitativeValue))]
+[JsonSerializable(typeof(NwsCloudLayer))]
+[JsonSerializable(typeof(List<NwsStationFeature>))]
+[JsonSerializable(typeof(List<NwsCloudLayer>))]
+[JsonSerializable(typeof(List<double>))]
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 internal partial class NwsJsonContext : JsonSerializerContext { }
