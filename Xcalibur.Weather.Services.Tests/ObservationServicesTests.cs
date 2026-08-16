@@ -656,5 +656,378 @@ namespace Xcalibur.Weather.Services.Tests
                 return Task.FromResult(_responseFactory(request, callNumber));
             }
         }
+
+        // ── URL construction tests ─────────────────────────────────────────────
+        // Each test uses RequestCapturingHandler to assert on the URI sent to the
+        // HTTP client without making any live network requests.
+
+        [Fact]
+        public async Task MetarObservationService_SendsCorrectUrl_BboxFromCoordinates()
+        {
+            // Arrange – radius tier 0 = 0.9 degrees; bbox = (lat-r, lon-r, lat+r, lon+r)
+            var handler = new RequestCapturingHandler(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json")
+            });
+            using var http = new HttpClient(handler);
+            var service = new MetarObservationService(http, NullLogger.Instance);
+
+            // Act
+            await service.GetObservationAsync(40.0, -75.0, CancellationToken.None);
+
+            // Assert – host and path are correct, bbox params are present
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("aviationweather.gov/api/data/metar");
+            handler.CapturedRequestUri.Should().Contain("bbox=");
+            handler.CapturedRequestUri.Should().Contain("format=json");
+        }
+
+        [Fact]
+        public async Task NwsObservationService_SendsCorrectPointsUrl()
+        {
+            // Arrange – capture just the first (points) request; return failure so the
+            // service exits early without making any further calls.
+            var handler = new RequestCapturingHandler(
+                new HttpResponseMessage(HttpStatusCode.NotFound));
+            using var http = new HttpClient(handler);
+            var service = new NwsObservationService(http, NullLogger.Instance);
+
+            // Act
+            await service.GetObservationAsync(38.89, -77.04, CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("api.weather.gov/points/");
+            handler.CapturedRequestUri.Should().Contain("38.89");
+            handler.CapturedRequestUri.Should().Contain("-77.04");
+        }
+
+        [Fact]
+        public async Task NwsObservationService_SendsCorrectStationObservationUrl()
+        {
+            // Arrange – route points → stations → observation; capture the final URL
+            var pointsJson = """
+                {
+                  "properties": {
+                    "observationStations": "https://api.weather.gov/gridpoints/LWX/96,70/stations"
+                  }
+                }
+                """;
+            var stationsJson = """
+                {
+                  "features": [
+                    {
+                      "id": "https://api.weather.gov/stations/KDCA",
+                      "properties": {
+                        "stationIdentifier": "KDCA",
+                        "name": "Reagan National",
+                        "elevation": { "value": 5.0 },
+                        "distance": { "value": 3000.0 }
+                      },
+                      "geometry": { "type": "Point", "coordinates": [-77.04, 38.85] }
+                    }
+                  ]
+                }
+                """;
+
+            string? lastUri = null;
+            var routingHandler = new RoutingHandler((request, _) =>
+            {
+                var uri = request.RequestUri!.ToString();
+                lastUri = uri;
+                if (uri.Contains("/points/", StringComparison.OrdinalIgnoreCase))
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                        { Content = new StringContent(pointsJson, Encoding.UTF8, "application/json") };
+                if (uri.Contains("/stations", StringComparison.OrdinalIgnoreCase)
+                    && !uri.Contains("/observations/latest", StringComparison.OrdinalIgnoreCase))
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                        { Content = new StringContent(stationsJson, Encoding.UTF8, "application/json") };
+                // observations/latest → 503 to exit cleanly
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            });
+
+            using var http = new HttpClient(routingHandler);
+            var service = new NwsObservationService(http, NullLogger.Instance);
+
+            // Act
+            await service.GetObservationAsync(38.89, -77.04, CancellationToken.None);
+
+            // Assert – last call must be the station observation URL
+            lastUri.Should().NotBeNull();
+            lastUri.Should().Contain("api.weather.gov/stations/KDCA/observations/latest");
+        }
+
+        [Fact]
+        public async Task EcccObservationService_SendsCorrectUrl_WithBoundingBox()
+        {
+            // Arrange
+            var handler = new RequestCapturingHandler(
+                new HttpResponseMessage(HttpStatusCode.NotFound));
+            using var http = new HttpClient(handler);
+            var service = new EcccObservationService(http, NullLogger.Instance);
+
+            // Act
+            await service.GetObservationAsync(43.65, -79.38, CancellationToken.None);
+
+            // Assert – GeoMet WFS endpoint with SWOB-REALTIME layer and bbox params
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("geo.weather.gc.ca/geomet");
+            handler.CapturedRequestUri.Should().Contain("service=WFS");
+            handler.CapturedRequestUri.Should().Contain("typeName=SWOB-REALTIME");
+            handler.CapturedRequestUri.Should().Contain("outputFormat=application/json");
+            handler.CapturedRequestUri.Should().Contain("bbox=");
+        }
+
+        [Fact]
+        public async Task EcccObservationService_GetObservationAsync_ReturnsNull_OnNonSuccessStatus()
+        {
+            // Arrange
+            var handler = new RoutingHandler((_, _) =>
+                new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            using var http = new HttpClient(handler);
+            var service = new EcccObservationService(http, NullLogger.Instance);
+
+            // Act
+            var result = await service.GetObservationAsync(43.65, -79.38, CancellationToken.None);
+
+            // Assert
+            result.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task EcccObservationService_GetObservationAsync_ReturnsNull_OnEmptyFeatures()
+        {
+            // Arrange – valid 200 but no features → should return null
+            var json = """{"type":"FeatureCollection","features":[]}""";
+            var handler = new RoutingHandler((_, _) =>
+                new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent(json, Encoding.UTF8, "application/json") });
+            using var http = new HttpClient(handler);
+            var service = new EcccObservationService(http, NullLogger.Instance);
+
+            // Act
+            var result = await service.GetObservationAsync(43.65, -79.38, CancellationToken.None);
+
+            // Assert
+            result.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task DwdObservationService_SendsCorrectUrl_ForNearestStation()
+        {
+            // Arrange – Berlin (52.47, 13.40) → nearest station is 10637 (Berlin-Tempelhof)
+            var handler = new RequestCapturingHandler(
+                new HttpResponseMessage(HttpStatusCode.NotFound));
+            var metarHandler = new RoutingHandler((_, _) =>
+                new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent("[]", Encoding.UTF8, "application/json") });
+            using var metarHttp = new HttpClient(metarHandler);
+            var metarService = new MetarObservationService(metarHttp, NullLogger.Instance);
+            using var http = new HttpClient(handler);
+            var service = new DwdObservationService(http, NullLogger.Instance, metarService);
+
+            // Act
+            await service.GetObservationAsync(52.47, 13.40, CancellationToken.None);
+
+            // Assert – URL must use DWD Open Data POI base URL with stationId-BEOB.csv pattern
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("opendata.dwd.de/weather/weather_reports/poi/");
+            handler.CapturedRequestUri.Should().Contain("-BEOB.csv");
+        }
+
+        [Fact]
+        public async Task DwdObservationService_GetObservationAsync_ReturnsNull_WhenStationApiFails_AndMetarFails()
+        {
+            // Arrange – both DWD and METAR fallback return non-success
+            var handler = new RoutingHandler((_, _) =>
+                new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            using var http = new HttpClient(handler);
+            var metarService = new MetarObservationService(http, NullLogger.Instance);
+            var service = new DwdObservationService(http, NullLogger.Instance, metarService);
+
+            // Act
+            var result = await service.GetObservationAsync(52.47, 13.40, CancellationToken.None);
+
+            // Assert
+            result.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task DwdObservationService_GetObservationAsync_ReturnsObservation_WhenCsvValid()
+        {
+            // Arrange – realistic minimal DWD POI CSV (4 lines, semicolon-separated)
+            // Columns: date(0), time(1), cloud(2), ..., dewp(5), ..., temp(9), ..., vis(14),
+            //          ..., gust(18), ..., winddir(22), windspd(23), ..., precip1h(33), ...,
+            //          wmo(35), pressure(36), humidity(37)
+            // Use 39 fields to cover all required indices
+            var csvFields = new string[39];
+            Array.Fill(csvFields, "---");
+            csvFields[0] = "15.08.26";   // date DD.MM.YY
+            csvFields[1] = "12:00";       // time HH:MM UTC
+            csvFields[2] = "2";           // cloud oktas (Few)
+            csvFields[5] = "14,5";        // dewpoint °C (German decimal comma)
+            csvFields[9] = "22,3";        // temperature °C
+            csvFields[14] = "100";        // visibility (units of 100m → 10 km)
+            csvFields[18] = "50";         // wind gust km/h
+            csvFields[22] = "270";        // wind direction degrees
+            csvFields[23] = "20";         // wind speed km/h
+            csvFields[33] = "0";          // precip last hour mm
+            csvFields[35] = "10";         // WMO weather code
+            csvFields[36] = "1015,2";     // sea level pressure hPa
+            csvFields[37] = "62";         // relative humidity %
+
+            // DWD CSV: header line, units line, German header, data line
+            var header = "Stations_id;Mess_datum_WOZ;" + string.Join(";", Enumerable.Repeat("field", csvFields.Length - 2));
+            var units = "---;" + string.Join(";", Enumerable.Repeat("unit", csvFields.Length - 1));
+            var germanHeader = "Datum;" + string.Join(";", Enumerable.Repeat("Feld", csvFields.Length - 1));
+            var dataLine = string.Join(";", csvFields);
+            var csv = $"{header}\n{units}\n{germanHeader}\n{dataLine}\n";
+
+            var handler = new RoutingHandler((_, _) =>
+                new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent(csv, Encoding.UTF8, "text/csv") });
+            using var http = new HttpClient(handler);
+            var metarService = new MetarObservationService(http, NullLogger.Instance);
+            var service = new DwdObservationService(http, NullLogger.Instance, metarService);
+
+            // Act – Berlin coords route to station 10637
+            var result = await service.GetObservationAsync(52.47, 13.40, CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            result!.Source.Should().Be("DWD");
+            result.Region.Should().Be(WeatherRegion.Germany);
+            result.TemperatureCelsius.Should().BeApproximately(22.3, 0.001);
+            result.DewPointCelsius.Should().BeApproximately(14.5, 0.001);
+            result.WindSpeedKmh.Should().BeApproximately(20.0, 0.001);
+            result.WindGustKmh.Should().BeApproximately(50.0, 0.001);
+            result.WindDirectionDegrees.Should().BeApproximately(270.0, 0.001);
+            result.PressureHpa.Should().BeApproximately(1015.2, 0.001);
+            result.RelativeHumidity.Should().BeApproximately(62.0, 0.001);
+            result.VisibilityKm.Should().BeApproximately(10.0, 0.001);
+            result.CloudCover.Should().Be("Few");
+            result.Timestamp.Should().Be(new DateTimeOffset(2026, 8, 15, 12, 0, 0, TimeSpan.Zero));
+        }
+
+        [Fact]
+        public async Task JmaObservationService_SendsCorrectLatestTimeUrl()
+        {
+            // Arrange – capture the very first request (latest_time.txt); 404 causes
+            // the service to fall back to METAR without making further JMA calls.
+            var handler = new RequestCapturingHandler(
+                new HttpResponseMessage(HttpStatusCode.NotFound));
+            var metarHandler = new RoutingHandler((_, _) =>
+                new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent("[]", Encoding.UTF8, "application/json") });
+            using var metarHttp = new HttpClient(metarHandler);
+            var metarService = new MetarObservationService(metarHttp, NullLogger.Instance);
+            using var http = new HttpClient(handler);
+            var service = new JmaObservationService(http, NullLogger.Instance, metarService);
+
+            // Act
+            await service.GetObservationAsync(35.68, 139.77, CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("jma.go.jp/bosai/amedas/data/latest_time.txt");
+        }
+
+        [Fact]
+        public async Task JmaObservationService_SendsCorrectStationTableUrl()
+        {
+            // Arrange – latest_time returns a valid timestamp; station table and map snapshot
+            // are fetched in parallel (Task.WhenAll), so collect all captured URIs.
+            var timestamp = "2026-08-15T12:00:00+09:00";
+            var capturedUris = new System.Collections.Concurrent.ConcurrentBag<string>();
+            var handler = new RoutingHandler((request, _) =>
+            {
+                var uri = request.RequestUri!.ToString();
+                if (uri.Contains("latest_time.txt"))
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                        { Content = new StringContent(timestamp, Encoding.UTF8, "text/plain") };
+                capturedUris.Add(uri);
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            });
+            var metarHandler = new RoutingHandler((_, _) =>
+                new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent("[]", Encoding.UTF8, "application/json") });
+            using var metarHttp = new HttpClient(metarHandler);
+            var metarService = new MetarObservationService(metarHttp, NullLogger.Instance);
+            using var http = new HttpClient(handler);
+            var service = new JmaObservationService(http, NullLogger.Instance, metarService);
+
+            // Act
+            await service.GetObservationAsync(35.68, 139.77, CancellationToken.None);
+
+            // Assert – one of the parallel calls must be the station table URL
+            capturedUris.Should().Contain(uri => uri.Contains("jma.go.jp/bosai/amedas/const/amedastable.json"));
+        }
+
+        [Fact]
+        public async Task JmaObservationService_SendsCorrectMapDataUrl()
+        {
+            // Arrange – latest_time and station table succeed; map snapshot call is captured.
+            var timestamp = "2026-08-15T12:00:00+09:00";   // → yyyyMMddHH0000 = 202608151200 0000
+            var stationTableJson = """{"44132":{"lat":[35,41.4],"lon":[139,45.9],"alt":25,"kjName":"東京","enName":"Tokyo"}}""";
+
+            string? mapUri = null;
+            var handler = new RoutingHandler((request, _) =>
+            {
+                var uri = request.RequestUri!.ToString();
+                if (uri.Contains("latest_time.txt"))
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                        { Content = new StringContent(timestamp, Encoding.UTF8, "text/plain") };
+                if (uri.Contains("amedastable.json"))
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                        { Content = new StringContent(stationTableJson, Encoding.UTF8, "application/json") };
+                // map snapshot URL
+                mapUri = uri;
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            });
+            var metarHandler = new RoutingHandler((_, _) =>
+                new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent("[]", Encoding.UTF8, "application/json") });
+            using var metarHttp = new HttpClient(metarHandler);
+            var metarService = new MetarObservationService(metarHttp, NullLogger.Instance);
+            using var http = new HttpClient(handler);
+            var service = new JmaObservationService(http, NullLogger.Instance, metarService);
+
+            // Act
+            await service.GetObservationAsync(35.68, 139.77, CancellationToken.None);
+
+            // Assert – URL must target the map snapshot with the formatted timestamp
+            mapUri.Should().NotBeNull();
+            mapUri.Should().Contain("jma.go.jp/bosai/amedas/data/map/");
+            mapUri.Should().Contain("2026081512");  // yyyyMMddHH portion
+            mapUri.Should().EndWith(".json");
+        }
+
+        [Fact]
+        public async Task JmaObservationService_GetObservationAsync_FallsBackToMetar_WhenLatestTimeFails()
+        {
+            // Arrange – latest_time returns 503; METAR returns one station
+            var metarJson = """
+                [{"icaoId":"RJTT","name":"Tokyo Haneda","lat":35.55,"lon":139.78,"temp":28.0,"obsTime":1717200000}]
+                """;
+            var handler = new RoutingHandler((request, _) =>
+            {
+                var uri = request.RequestUri!.ToString();
+                if (uri.Contains("latest_time.txt"))
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                    { Content = new StringContent(metarJson, Encoding.UTF8, "application/json") };
+            });
+            using var http = new HttpClient(handler);
+            var metarService = new MetarObservationService(http, NullLogger.Instance);
+            var service = new JmaObservationService(http, NullLogger.Instance, metarService);
+
+            // Act
+            var result = await service.GetObservationAsync(35.68, 139.77, CancellationToken.None);
+
+            // Assert – fell back to METAR, region stamped as Japan
+            result.Should().NotBeNull();
+            result!.Source.Should().Be("METAR");
+            result.Region.Should().Be(WeatherRegion.Japan);
+        }
     }
 }

@@ -11,22 +11,211 @@ namespace Xcalibur.Weather.Services.Tests
     /// </summary>
     public sealed class WeatherAlertServiceTests
     {
+        // ── URL construction tests ─────────────────────────────────────────────
+        // Each test verifies that the correct URL (host + path + required query
+        // parameters) is sent to the HTTP client. A 200 response with an empty
+        // JSON body is returned so the handler reaches SendAsync; any subsequent
+        // deserialization exception is swallowed by the service catch block.
+
+        [Fact]
+        public async Task GetMeteoalarmAlertsAsync_SendsCorrectUrl()
+        {
+            // Arrange
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+            var handler = new RequestCapturingHandler(response);
+            using var http = new HttpClient(handler);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act – country name is lower-cased before use
+            await service.GetMeteoalarmAlertsAsync("Austria", CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("feeds.meteoalarm.org/api/v1/warnings/feeds-austria");
+        }
+
+        [Fact]
+        public async Task GetNwsAlertsAsync_SendsCorrectUrl()
+        {
+            // Arrange
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+            var handler = new RequestCapturingHandler(response);
+            using var http = new HttpClient(handler);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            await service.GetNwsAlertsAsync("39.43", "-77.80", CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("api.weather.gov/alerts/active");
+            handler.CapturedRequestUri.Should().Contain("point=39.43,-77.80");
+        }
+
+        [Fact]
+        public async Task GetGdacsAlertsAsync_SendsCorrectUrl_WithEventTypeParameter()
+        {
+            // Arrange – GDACS MAP endpoint requires the eventtype query parameter;
+            // without it the server returns HTTP 400.
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+            var handler = new RequestCapturingHandler(response);
+            using var http = new HttpClient(handler);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            await service.GetGdacsAlertsAsync("39.43", "-77.80", CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("gdacs.org/gdacsapi/api/events/geteventlist/MAP");
+            handler.CapturedRequestUri.Should().Contain("eventtype=");
+            handler.CapturedRequestUri.Should().Contain("lat=39.43");
+            handler.CapturedRequestUri.Should().Contain("lon=-77.80");
+        }
+
+        [Fact]
+        public async Task GetEnvironmentCanadaAlertsAsync_SendsCorrectUrl()
+        {
+            // Arrange – the GeoMet WFS endpoint returns a GeoJSON FeatureCollection
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+            var handler = new RequestCapturingHandler(response);
+            using var http = new HttpClient(handler);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            await service.GetEnvironmentCanadaAlertsAsync(CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("geo.weather.gc.ca/geomet");
+            handler.CapturedRequestUri.Should().Contain("typeNames=Current-Alerts");
+            handler.CapturedRequestUri.Should().Contain("outputFormat=application/json");
+        }
+
+        [Fact]
+        public async Task GetBomAlertsAsync_SendsCorrectUrl()
+        {
+            // Arrange – the v1 endpoint returns all Australian warnings; filter by state client-side
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+            var handler = new RequestCapturingHandler(response);
+            using var http = new HttpClient(handler);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            await service.GetBomAlertsAsync(CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("api.weather.bom.gov.au/v1/warnings");
+        }
+
+        [Fact]
+        public async Task GetEmscAlertsAsync_SendsCorrectUrl_WithDefaultRadius()
+        {
+            // Arrange
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+            var handler = new RequestCapturingHandler(response);
+            using var http = new HttpClient(handler);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act – default radiusKm = 500; expected maxradius = 500 / 111.0 ≈ 4.50 degrees
+            await service.GetEmscAlertsAsync("48.8566", "2.3522", cancellationToken: CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("seismicportal.eu/fdsnws/event/1/query");
+            handler.CapturedRequestUri.Should().Contain("format=json");
+            handler.CapturedRequestUri.Should().Contain("limit=100");
+            handler.CapturedRequestUri.Should().Contain("latitude=48.8566");
+            handler.CapturedRequestUri.Should().Contain("longitude=2.3522");
+            handler.CapturedRequestUri.Should().Contain("maxradius=4.50");
+        }
+
+        [Fact]
+        public async Task GetEmscAlertsAsync_SendsCorrectUrl_WithCustomRadius()
+        {
+            // Arrange
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+            var handler = new RequestCapturingHandler(response);
+            using var http = new HttpClient(handler);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act – radiusKm = 222; expected maxradius = 222 / 111.0 = 2.00 degrees
+            await service.GetEmscAlertsAsync("48.8566", "2.3522", 222, CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("maxradius=2.00");
+        }
+
+        [Fact]
+        public async Task GetDwdAlertsAsync_SendsCorrectUrl()
+        {
+            // Arrange
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+            var handler = new RequestCapturingHandler(response);
+            using var http = new HttpClient(handler);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            await service.GetDwdAlertsAsync("48.1351", "11.5820", CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("dwd.de/DWD/warnungen/warnapp/json/warnings.json");
+        }
+
+        // ── Deserialization tests ──────────────────────────────────────────────
+
         [Fact]
         public async Task GetMeteoalarmAlertsAsync_DeserializesResponse_WhenHttpOk()
         {
-            // Arrange
+            // Arrange – feeds API returns a CAP-wrapped warnings array
             var json =
                 """
                 {
-                  "alerts": [
+                  "warnings": [
                     {
-                      "id": "alert-001",
-                      "type": "Wind",
-                      "event": "Strong Winds",
-                      "headline": "Strong winds expected",
-                      "onset": "2026-01-15T06:00:00Z",
-                      "expires": "2026-01-16T06:00:00Z",
-                      "severity": "Moderate"
+                      "alert": {
+                        "identifier": "alert-001",
+                        "incidents": "Alert",
+                        "info": [
+                          {
+                            "language": "en-GB",
+                            "event": "Wind",
+                            "severity": "Moderate",
+                            "certainty": "Likely",
+                            "urgency": "Immediate",
+                            "headline": "Strong winds expected",
+                            "onset": "2026-01-15T06:00:00Z",
+                            "expires": "2026-01-16T06:00:00Z"
+                          }
+                        ]
+                      }
                     }
                   ]
                 }
@@ -42,13 +231,109 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
 
             // Act
-            var result = await service.GetMeteoalarmAlertsAsync("39.43", "-77.80", CancellationToken.None);
+            var result = await service.GetMeteoalarmAlertsAsync("austria", CancellationToken.None);
 
             // Assert
             result.Should().NotBeNull();
-            result!.Alerts.Should().HaveCount(1);
-            result.Alerts![0].Id.Should().Be("alert-001");
-            result.Alerts[0].Type.Should().Be("Wind");
+            result!.Warnings.Should().HaveCount(1);
+            result.Warnings![0].Alert.Should().NotBeNull();
+            result.Warnings[0].Alert!.Identifier.Should().Be("alert-001");
+            result.Warnings[0].Alert!.Info.Should().HaveCount(1);
+            result.Warnings[0].Alert!.Info![0].Event.Should().Be("Wind");
+            result.Warnings[0].Alert!.Info![0].Severity.Should().Be("Moderate");
+        }
+
+        [Fact]
+        public async Task GetEnvironmentCanadaAlertsAsync_DeserializesResponse_WhenHttpOk()
+        {
+            // Arrange – GeoMet returns a GeoJSON FeatureCollection
+            var json =
+                """
+                {
+                  "type": "FeatureCollection",
+                  "numberMatched": 1,
+                  "numberReturned": 1,
+                  "features": [
+                    {
+                      "type": "Feature",
+                      "id": "Current-Alerts.1",
+                      "properties": {
+                        "alert_code": "RA",
+                        "alert_name_en": "RAINFALL WARNING",
+                        "alert_text_en": "Heavy rainfall expected.",
+                        "province_code": "ON",
+                        "zone_name_en": "Toronto and Vicinity",
+                        "issue_time": "2026-01-15T12:00:00Z",
+                        "expiry_time": "2026-01-16T00:00:00Z"
+                      }
+                    }
+                  ]
+                }
+                """;
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+
+            using var http = new HttpClient(new DelegatingHandlerStub(response));
+            http.Timeout = TimeSpan.FromSeconds(30);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetEnvironmentCanadaAlertsAsync(CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            result!.Type.Should().Be("FeatureCollection");
+            result.Features.Should().HaveCount(1);
+            result.Features[0].Properties.Should().NotBeNull();
+            result.Features[0].Properties!.AlertCode.Should().Be("RA");
+            result.Features[0].Properties!.AlertNameEn.Should().Be("RAINFALL WARNING");
+            result.Features[0].Properties!.ProvinceCode.Should().Be("ON");
+        }
+
+        [Fact]
+        public async Task GetBomAlertsAsync_DeserializesResponse_WhenHttpOk()
+        {
+            // Arrange – v1 endpoint wraps warnings in a "data" array
+            var json =
+                """
+                {
+                  "data": [
+                    {
+                      "id": "IDN36615.20260115_0800",
+                      "type": "severe-thunderstorm",
+                      "phase": "alert",
+                      "title": "Severe Thunderstorm Warning",
+                      "state": "NSW",
+                      "warning_level": "Yellow",
+                      "issue_time": "2026-01-15T08:00:00Z",
+                      "expiry_time": "2026-01-15T20:00:00Z"
+                    }
+                  ]
+                }
+                """;
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+
+            using var http = new HttpClient(new DelegatingHandlerStub(response));
+            http.Timeout = TimeSpan.FromSeconds(30);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetBomAlertsAsync(CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            result!.Data.Should().HaveCount(1);
+            result.Data[0].Id.Should().Be("IDN36615.20260115_0800");
+            result.Data[0].Type.Should().Be("severe-thunderstorm");
+            result.Data[0].State.Should().Be("NSW");
+            result.Data[0].WarningLevel.Should().Be("Yellow");
         }
 
         [Fact]
@@ -61,7 +346,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
 
             // Act
-            var result = await service.GetMeteoalarmAlertsAsync("39.43", "-77.80", CancellationToken.None);
+            var result = await service.GetMeteoalarmAlertsAsync("austria", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -109,7 +394,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
 
             // Act
-            var result = await service.GetEnvironmentCanadaAlertsAsync("43.65", "-79.38", "on", CancellationToken.None);
+            var result = await service.GetEnvironmentCanadaAlertsAsync(CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -125,7 +410,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
 
             // Act
-            var result = await service.GetBomAlertsAsync("-33.8688", "151.2093", "NSW", CancellationToken.None);
+            var result = await service.GetBomAlertsAsync(CancellationToken.None);
 
             // Assert
             result.Should().BeNull();

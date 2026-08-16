@@ -255,7 +255,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
 
             // Act
-            var result = await service.GetMeteoalarmAlertsAsync("39.43", "-77.80", CancellationToken.None);
+            var result = await service.GetMeteoalarmAlertsAsync("austria", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();

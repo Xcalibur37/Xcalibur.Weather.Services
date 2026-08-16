@@ -21,10 +21,10 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 
 ## Latest Updates
 
-- **Package version**: `1.1.4`
-- **Models package dependency**: `1.1.3`
+- **Package version**: `1.1.5`
+- **Models package dependency**: `1.1.5`
 - **Target framework**: .NET 10.0
-- **Latest release**: Hardened NWS and METAR observation deserialization for Native AOT and payload variability, optimized METAR observation lookup, and expanded observation regression coverage
+- **Latest release**: Migrated WeatherAlertService to current Meteoalarm, Environment Canada GeoMet, and BOM v1 alert APIs; refreshed alert models, examples, and regression coverage
 - Added `AtmosporeService` for pollen forecast data from Atmospore API
 - Added `WeatherAlertService` for multi-provider weather alerts (Meteoalarm, NWS, GDACS, Environment Canada, BOM Australia, EMSC, DWD)
 - Added `WeatherObservationService` orchestration with regional providers and METAR fallback
@@ -33,7 +33,7 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 - Added source-generated METAR observation JSON handling for Native AOT compatibility
 - Added METAR visibility handling for numeric, string, and null `visib` payloads
 - Optimized METAR widening-search logic and replaced magic numbers with named constants
-- **All 121 unit tests passing** with comprehensive coverage across all services
+- **All 144 unit tests passing** with comprehensive coverage across all services
 
 ## 📋 Table of Contents
 
@@ -91,10 +91,10 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 ## 🔧 Technology
 
 - **Target Framework**: .NET 10.0
-- **Current Package Version**: 1.1.4
+- **Current Package Version**: 1.1.5
 - **Dependencies**:
   - Microsoft.Extensions.Hosting (v10.0.11) - For logging and dependency injection abstractions
-  - Xcalibur.Weather.Models (v1.1.3) - Shared models and DTOs
+  - Xcalibur.Weather.Models (v1.1.5) - Shared models and DTOs
 - **Features**:
   - Implicit usings enabled
   - Nullable reference types enabled
@@ -137,7 +137,7 @@ Install-Package Xcalibur.Weather.Services
 Or add to your project file:
 
 ```xml
-<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.4" />
+<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.5" />
 ```
 
 ## 🌦️ Services
@@ -204,11 +204,11 @@ The `AtmosporeService` provides pollen forecast data from the Atmospore API (pol
 The `WeatherAlertService` aggregates weather alerts from multiple international sources without requiring an API key.
 
 **Key Features:**
-- **Meteoalarm**: European weather alerts by coordinates
+- **Meteoalarm**: European weather alerts by country feed name
 - **NWS** (National Weather Service): US weather alerts by coordinates
 - **GDACS** (Global Disaster Alert and Coordination System): Global disaster alerts
-- **Environment Canada**: Canadian weather warnings by province code
-- **BOM Australia**: Australian weather warnings by state code
+- **Environment Canada**: Canadian weather warnings from the GeoMet `Current-Alerts` layer
+- **BOM Australia**: Australian weather warnings from the BOM v1 national warnings API
 - **EMSC** (European-Mediterranean Seismological Centre): Earthquake alerts by coordinates and radius
 - **DWD** (Deutscher Wetterdienst): German weather warnings
 - Automatic User-Agent header management for provider compatibility
@@ -510,12 +510,11 @@ var weatherAlertService = new WeatherAlertService(
 
 ```csharp
 var meteoalarmAlerts = await weatherAlertService.GetMeteoalarmAlertsAsync(
-    "48.8566",  // Paris latitude
-    "2.3522");  // Paris longitude
+    "france");
 
-if (meteoalarmAlerts != null)
+if (meteoalarmAlerts?.Warnings != null)
 {
-    Console.WriteLine($"Found {meteoalarmAlerts.Alerts?.Count ?? 0} Meteoalarm alerts");
+    Console.WriteLine($"Found {meteoalarmAlerts.Warnings.Count} Meteoalarm alerts");
 }
 ```
 
@@ -536,20 +535,17 @@ if (nwsAlerts?.Features != null)
 }
 ```
 
-#### Get BOM Australia Alerts
+#### Get Environment Canada Alerts
 
 ```csharp
-var canadaAlerts = await weatherAlertService.GetEnvironmentCanadaAlertsAsync(
-    "43.6532",
-    "-79.3832",
-    "ON");
+var canadaAlerts = await weatherAlertService.GetEnvironmentCanadaAlertsAsync();
 
-if (canadaAlerts?.Channel?.Item != null)
+if (canadaAlerts?.Features != null)
 {
-    foreach (var item in canadaAlerts.Channel.Item)
+    foreach (var feature in canadaAlerts.Features)
     {
-        Console.WriteLine($"Title: {item.Title}");
-        Console.WriteLine($"Category: {item.Category}");
+        Console.WriteLine($"Title: {feature.Properties?.AlertNameEn}");
+        Console.WriteLine($"Province: {feature.Properties?.ProvinceCode}");
     }
 }
 ```
@@ -557,14 +553,11 @@ if (canadaAlerts?.Channel?.Item != null)
 #### Get BOM Australia Alerts
 
 ```csharp
-var bomAlerts = await weatherAlertService.GetBomAlertsAsync(
-    "-33.8688",
-    "151.2093",
-    "NSW");
+var bomAlerts = await weatherAlertService.GetBomAlertsAsync();
 
-if (bomAlerts?.Warnings != null)
+if (bomAlerts?.Data != null)
 {
-    foreach (var warning in bomAlerts.Warnings)
+    foreach (var warning in bomAlerts.Data.Where(w => w.State == "NSW"))
     {
         Console.WriteLine($"Warning: {warning.Title}");
     }
@@ -704,15 +697,15 @@ if (locations != null)
 - **Documentation**: [Atmospore API Docs](https://pollenapi.com/docs)
 
 ### Weather Alert Sources
-- **Meteoalarm**: `https://api.meteoalarm.org/v1/alerts` (European weather alerts)
+- **Meteoalarm**: `https://feeds.meteoalarm.org/api/v1/warnings/feeds-{countryName}` (European country feed alerts)
 - **NWS**: `https://api.weather.gov/alerts/active` (US National Weather Service)
 - **GDACS**: `https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP` (Global disasters)
-- **Environment Canada**: `https://weather.gc.ca/rss/warning/` (Canadian warnings)
-- **BOM**: `http://www.bom.gov.au/fwo/` (Australian Bureau of Meteorology)
+- **Environment Canada**: `https://geo.weather.gc.ca/geomet?service=WFS&version=2.0.0&request=GetFeature&typeNames=Current-Alerts&outputFormat=application/json` (Canadian GeoMet alerts)
+- **BOM**: `https://api.weather.bom.gov.au/v1/warnings` (Australian Bureau of Meteorology national warnings)
 - **EMSC**: `https://www.seismicportal.eu/fdsnws/event/1/query` (European earthquake alerts)
 - **DWD**: `https://www.dwd.de/DWD/warnungen/warnapp/json/warnings.json` (German weather service)
 - **API Key**: Not required
-- **Note**: NWS requires a User-Agent header (automatically added by the service)
+- **Note**: NWS requires a User-Agent header (automatically added by the service); Meteoalarm now uses country feed names, while Environment Canada and BOM return national datasets that can be filtered client-side
 
 ### SunriseSunset.io
 - **Base URL**: `https://api.sunrisesunset.io/json`
@@ -729,11 +722,13 @@ if (locations != null)
 
 - **.NET 10.0**: Target framework
 - **Microsoft.Extensions.Hosting** (v10.0.11): For hosting, logging, and dependency injection abstractions
-- **Xcalibur.Weather.Models** (v1.1.3): Shared models and DTOs for weather data
+- **Xcalibur.Weather.Models** (v1.1.5): Shared models and DTOs for weather data
 
 ## 🧪 Testing
 
 The project includes comprehensive unit tests in the `Xcalibur.Weather.Services.Tests` project.
+
+Current test status: **144 passing tests** across the solution, including updated regression coverage for WeatherAlertService endpoint migrations and observation-service behavior.
 
 ### Running Tests
 
@@ -940,7 +935,14 @@ set ATMOSPORE_API_KEY=your_key_here
 
 ## 📜 Version History
 
-### v1.1.4 (Current)
+### v1.1.5 (Current)
+- Migrated `WeatherAlertService` Meteoalarm integration from the retired coordinate-based API to the current country-feed warnings API
+- Migrated `WeatherAlertService` Environment Canada integration from the retired RSS/XML feed to the GeoMet `Current-Alerts` GeoJSON endpoint
+- Migrated `WeatherAlertService` BOM integration from the retired FWO warnings endpoint to the BOM v1 national warnings API
+- Updated weather alert models and combined alert mapping for Meteoalarm CAP responses, Environment Canada GeoJSON features, and BOM `data` payloads
+- Expanded WeatherAlertService regression coverage for updated URLs, payload deserialization, and non-success handling
+
+### v1.1.4
 - Hardened NWS observation deserialization with explicit source-generated JSON metadata coverage for Native AOT compatibility
 - Hardened METAR observation deserialization with source-generated JSON metadata and support for numeric, string, and null visibility payloads
 - Optimized `MetarObservationService` by replacing magic numbers with named constants and correcting widening-search response handling

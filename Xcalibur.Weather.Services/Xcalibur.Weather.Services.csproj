@@ -7,7 +7,7 @@
 
 		<!-- NuGet Package Metadata -->
 		<PackageId>Xcalibur.Weather.Services</PackageId>
-		<Version>1.1.4</Version>
+		<Version>1.1.5</Version>
 		<Authors>Joshua Arzt</Authors>
 		<Company>Xcalibur Systems, LLC.</Company>
 		<Product>Xcalibur.Weather.Services</Product>
@@ -17,7 +17,7 @@
 		<RepositoryType>git</RepositoryType>
 		<PackageIcon>X_logo_512.png</PackageIcon>
 		<PackageTags>weather;forecast;openmeteo;geocoding;air-quality;astronomy;services;httpclient;weather-api;meteorology;ipgeolocation;atmospore;pollen;weather-alerts;sunrise-sunset;openstreetmap;async</PackageTags>
-		<PackageReleaseNotes>Hardened NWS and METAR observation deserialization with explicit source-generated JSON metadata coverage for Native AOT compatibility.</PackageReleaseNotes>
+		<PackageReleaseNotes>Migrated WeatherAlertService integrations for Meteoalarm, Environment Canada, and BOM to their current warning APIs, updated alert models/mapping for new payload formats, and expanded regression coverage for deserialization, URLs, and error handling.</PackageReleaseNotes>
 		<PublishRepositoryUrl>true</PublishRepositoryUrl>
 		<EmbedUntrackedSources>true</EmbedUntrackedSources>
 		<PackageLicenseExpression></PackageLicenseExpression>
@@ -50,6 +50,6 @@
 
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.11" />
-		<PackageReference Include="Xcalibur.Weather.Models" Version="1.1.3" />
+		<PackageReference Include="Xcalibur.Weather.Models" Version="1.1.5" />
 	</ItemGroup>
 </Project>

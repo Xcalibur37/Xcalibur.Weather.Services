@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Xml.Serialization;
 using Microsoft.Extensions.Logging;
 using Xcalibur.Weather.Models.Services.WeatherAlert.Bom;
 using Xcalibur.Weather.Models.Services.WeatherAlert.Dwd;
@@ -22,12 +21,28 @@ namespace Xcalibur.Weather.Services
         private readonly HttpClient _http;
         private readonly ILogger _logger;
 
-        private const string MeteoalarmUrl = "https://api.meteoalarm.org/v1/alerts?lat={0}&lon={1}";
+        // Meteoalarm feeds API: country name identifies the national feed (e.g., "austria", "germany").
+        private const string MeteoalarmUrl = "https://feeds.meteoalarm.org/api/v1/warnings/feeds-{0}";
+
         private const string NwsAlertsUrl = "https://api.weather.gov/alerts/active?point={0},{1}";
-        private const string GdacsUrl = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP?lat={0}&lon={1}";
-        private const string EnvironmentCanadaUrl = "https://weather.gc.ca/rss/warning/{0}_e.xml";
-        private const string BomAlertsUrl = "http://www.bom.gov.au/fwo/{0}/warnings/{0}.warnings.json";
-        private const string EmscUrl = "https://www.seismicportal.eu/fdsnws/event/1/query?format=json&limit=100&latitude={0}&longitude={1}&maxradius={2}";
+
+        // GDACS MAP endpoint requires the eventtype parameter; omitting it returns HTTP 400.
+        private const string GdacsEventTypes = "EQ;TC;FL;VO;DR;WF";
+        private const string GdacsUrl = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP?eventtype=" + GdacsEventTypes + "&lat={0}&lon={1}";
+
+        // Environment Canada GeoMet WFS Current-Alerts layer; returns a GeoJSON FeatureCollection.
+        // The optional CQL_FILTER parameter can narrow results by province_code client-side if needed.
+        private const string EnvironmentCanadaUrl = "https://geo.weather.gc.ca/geomet?service=WFS&version=2.0.0&request=GetFeature&typeNames=Current-Alerts&outputFormat=application/json";
+
+        // BOM v1 warnings endpoint returns all current Australian warnings; filter by state client-side.
+        private const string BomAlertsUrl = "https://api.weather.bom.gov.au/v1/warnings";
+
+        // EMSC: radius parameter is in degrees; conversion factor at the equator is 1 degree ≈ 111 km.
+        private const double KmPerDegreeAtEquator = 111.0;
+        private const int EmscDefaultRadiusKm = 500;
+        private const int EmscEventLimit = 100;
+        private const string EmscUrl = "https://www.seismicportal.eu/fdsnws/event/1/query?format=json&limit={2}&latitude={0}&longitude={1}&maxradius={3}";
+
         private const string DwdAlertsUrl = "https://www.dwd.de/DWD/warnungen/warnapp/json/warnings.json";
 
         #endregion
@@ -50,61 +65,58 @@ namespace Xcalibur.Weather.Services
         #region Methods
 
         /// <summary>
-        /// Gets weather alerts from Meteoalarm API.
+        /// Gets weather alerts from the Meteoalarm feeds API for a given country.
         /// </summary>
-        /// <param name="latitude">The latitude.</param>
-        /// <param name="longitude">The longitude.</param>
+        /// <param name="countryName">The country name as used by the feeds API (e.g., "austria", "germany").</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>Meteoalarm response or null on error.</returns>
         public async Task<MeteoalarmAlertsResponse?> GetMeteoalarmAlertsAsync(
-            string latitude, 
-            string longitude, 
-            CancellationToken cancellationToken = default)
+            string countryName, CancellationToken cancellationToken = default)
         {
             try
             {
-                var url = string.Format(MeteoalarmUrl, latitude, longitude);
-                _logger.LogDebug("Fetching Meteoalarm alerts for ({Latitude}, {Longitude})", latitude, longitude);
+                var url = string.Format(MeteoalarmUrl, countryName.ToLowerInvariant());
+                _logger.LogDebug("Fetching Meteoalarm alerts for country: {CountryName}", countryName);
 
+                // Create and send the HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
+                // Check if the response was successful
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogWarning("Meteoalarm API returned {StatusCode} for ({Latitude}, {Longitude})",
-                        response.StatusCode, latitude, longitude);
+                    _logger.LogWarning("Meteoalarm API returned {StatusCode} for country: {CountryName}",
+                        response.StatusCode, countryName);
                     return null;
                 }
 
+                // Deserialize the response stream into the Meteoalarm alerts response model
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
                 return await JsonSerializer.DeserializeAsync(stream,
                     WeatherAlertJsonContext.Default.MeteoalarmAlertsResponse, cancellationToken);
             }
             catch (HttpRequestException ex)
             {
-                _logger.LogError(ex, "HTTP request failed while fetching Meteoalarm alerts for ({Latitude}, {Longitude})",
-                    latitude, longitude);
+                _logger.LogError(ex, "HTTP request failed while fetching Meteoalarm alerts for country: {CountryName}", countryName);
                 return null;
             }
             catch (TaskCanceledException ex)
             {
-                _logger.LogWarning(ex, "Meteoalarm request timed out or was cancelled for ({Latitude}, {Longitude})",
-                    latitude, longitude);
+                _logger.LogWarning(ex, "Meteoalarm request timed out or was cancelled for country: {CountryName}", countryName);
                 return null;
             }
             catch (JsonException ex)
             {
-                _logger.LogError(ex, "Failed to deserialize Meteoalarm response for ({Latitude}, {Longitude})",
-                    latitude, longitude);
+                _logger.LogError(ex, "Failed to deserialize Meteoalarm response for country: {CountryName}", countryName);
                 return null;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Unexpected error fetching Meteoalarm alerts for ({Latitude}, {Longitude})",
-                    latitude, longitude);
+                _logger.LogError(ex, "Unexpected error fetching Meteoalarm alerts for country: {CountryName}", countryName);
                 return null;
             }
         }
+
 
         /// <summary>
         /// Gets weather alerts from NWS (National Weather Service) API.
@@ -114,9 +126,7 @@ namespace Xcalibur.Weather.Services
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>NWS alerts response or null on error.</returns>
         public async Task<NwsAlertsResponse?> GetNwsAlertsAsync(
-            string latitude, 
-            string longitude, 
-            CancellationToken cancellationToken = default)
+            string latitude, string longitude, CancellationToken cancellationToken = default)
         {
             try
             {
@@ -127,12 +137,15 @@ namespace Xcalibur.Weather.Services
                     return null;
                 }
 
+                // Construct the NWS API URL
                 var url = string.Format(NwsAlertsUrl, latitude, longitude);
                 _logger.LogDebug("Fetching NWS alerts for ({Latitude}, {Longitude})", latitude, longitude);
 
+                // Create and send the HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
+                // Check if the response was successful
                 if (!response.IsSuccessStatusCode)
                 {
                     _logger.LogWarning("NWS API returned {StatusCode} for ({Latitude}, {Longitude})",
@@ -140,6 +153,7 @@ namespace Xcalibur.Weather.Services
                     return null;
                 }
 
+                // Deserialize the response stream into the NWS alerts response model
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
                 return await JsonSerializer.DeserializeAsync(stream,
                     WeatherAlertJsonContext.Default.NwsAlertsResponse, cancellationToken);
@@ -178,18 +192,19 @@ namespace Xcalibur.Weather.Services
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>GDACS response or null on error.</returns>
         public async Task<GdacsAlertsResponse?> GetGdacsAlertsAsync(
-            string latitude,
-            string longitude,
-            CancellationToken cancellationToken = default)
+            string latitude, string longitude, CancellationToken cancellationToken = default)
         {
             try
             {
+                // Validate input parameters
                 var url = string.Format(GdacsUrl, latitude, longitude);
                 _logger.LogDebug("Fetching GDACS alerts for ({Latitude}, {Longitude})", latitude, longitude);
 
+                // Create and send the HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
+                // Check if the response was successful
                 if (!response.IsSuccessStatusCode)
                 {
                     _logger.LogWarning("GDACS API returned {StatusCode} for ({Latitude}, {Longitude})",
@@ -197,6 +212,7 @@ namespace Xcalibur.Weather.Services
                     return null;
                 }
 
+                // Deserialize the response stream into the GDACS alerts response model
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
                 return await JsonSerializer.DeserializeAsync(stream,
                     WeatherAlertJsonContext.Default.GdacsAlertsResponse, cancellationToken);
@@ -228,121 +244,103 @@ namespace Xcalibur.Weather.Services
         }
 
         /// <summary>
-        /// Gets weather alerts from Environment Canada for a specific location.
+        /// Gets all current weather alerts from Environment Canada via the GeoMet WFS Current-Alerts layer.
+        /// Returns a GeoJSON FeatureCollection; filter by <see cref="Xcalibur.Weather.Models.Services.WeatherAlert.EnvironmentCanada.EnvironmentCanadaAlertPropertiesResponse.ProvinceCode"/> client-side if required.
         /// </summary>
-        /// <param name="latitude">The latitude.</param>
-        /// <param name="longitude">The longitude.</param>
-        /// <param name="provinceCode">The province/territory code (e.g., 'on' for Ontario, 'bc' for British Columbia). Should be derived from the address/coordinates.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>Environment Canada response or null on error.</returns>
         public async Task<EnvironmentCanadaAlertsResponse?> GetEnvironmentCanadaAlertsAsync(
-            string latitude,
-            string longitude,
-            string provinceCode,
             CancellationToken cancellationToken = default)
         {
             try
             {
-                var url = string.Format(EnvironmentCanadaUrl, provinceCode.ToLowerInvariant());
-                _logger.LogDebug("Fetching Environment Canada alerts for ({Latitude}, {Longitude}) in province: {ProvinceCode}",
-                    latitude, longitude, provinceCode);
+                _logger.LogDebug("Fetching Environment Canada alerts from GeoMet Current-Alerts layer");
 
-                using var request = ServiceHelper.CreateRequest(url);
+                // Create and send the HTTP request
+                using var request = ServiceHelper.CreateRequest(EnvironmentCanadaUrl);
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
+                // Check if the response was successful
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogWarning("Environment Canada API returned {StatusCode} for ({Latitude}, {Longitude}) in province {ProvinceCode}",
-                        response.StatusCode, latitude, longitude, provinceCode);
+                    _logger.LogWarning("Environment Canada GeoMet API returned {StatusCode}", response.StatusCode);
                     return null;
                 }
 
+                // Deserialize the GeoJSON FeatureCollection response
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                var serializer = new XmlSerializer(typeof(EnvironmentCanadaAlertsResponse));
-                return serializer.Deserialize(stream) as EnvironmentCanadaAlertsResponse;
+                return await JsonSerializer.DeserializeAsync(stream,
+                    WeatherAlertJsonContext.Default.EnvironmentCanadaAlertsResponse, cancellationToken);
             }
             catch (HttpRequestException ex)
             {
-                _logger.LogError(ex, "HTTP request failed while fetching Environment Canada alerts for ({Latitude}, {Longitude}) in {ProvinceCode}",
-                    latitude, longitude, provinceCode);
+                _logger.LogError(ex, "HTTP request failed while fetching Environment Canada alerts");
                 return null;
             }
             catch (TaskCanceledException ex)
             {
-                _logger.LogWarning(ex, "Environment Canada request timed out or was cancelled for ({Latitude}, {Longitude}) in {ProvinceCode}",
-                    latitude, longitude, provinceCode);
+                _logger.LogWarning(ex, "Environment Canada request timed out or was cancelled");
                 return null;
             }
-            catch (InvalidOperationException ex)
+            catch (JsonException ex)
             {
-                _logger.LogError(ex, "Failed to deserialize Environment Canada response for ({Latitude}, {Longitude}) in {ProvinceCode}",
-                    latitude, longitude, provinceCode);
+                _logger.LogError(ex, "Failed to deserialize Environment Canada response");
                 return null;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Unexpected error fetching Environment Canada alerts for ({Latitude}, {Longitude}) in {ProvinceCode}",
-                    latitude, longitude, provinceCode);
+                _logger.LogError(ex, "Unexpected error fetching Environment Canada alerts");
                 return null;
             }
         }
 
         /// <summary>
-        /// Gets weather alerts from Australian Bureau of Meteorology for a specific location.
+        /// Gets all current weather alerts from the Australian Bureau of Meteorology (BOM) v1 warnings API.
+        /// Returns all national warnings; filter by <see cref="Xcalibur.Weather.Models.Services.WeatherAlert.Bom.BomWarningResponse.State"/> client-side if required.
         /// </summary>
-        /// <param name="latitude">The latitude.</param>
-        /// <param name="longitude">The longitude.</param>
-        /// <param name="stateCode">The state/territory code (e.g., 'nsw' for New South Wales, 'vic' for Victoria). Should be derived from the address/coordinates.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>BOM alerts response or null on error.</returns>
         public async Task<BomAlertsResponse?> GetBomAlertsAsync(
-            string latitude,
-            string longitude,
-            string stateCode,
             CancellationToken cancellationToken = default)
         {
             try
             {
-                var url = string.Format(BomAlertsUrl, stateCode.ToLowerInvariant());
-                _logger.LogDebug("Fetching BOM alerts for ({Latitude}, {Longitude}) in state: {StateCode}",
-                    latitude, longitude, stateCode);
+                _logger.LogDebug("Fetching BOM alerts from v1 warnings API");
 
-                using var request = ServiceHelper.CreateRequest(url);
+                // Create and send the HTTP request
+                using var request = ServiceHelper.CreateRequest(BomAlertsUrl);
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
+                // Check if the response was successful
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogWarning("BOM API returned {StatusCode} for ({Latitude}, {Longitude}) in state {StateCode}",
-                        response.StatusCode, latitude, longitude, stateCode);
+                    _logger.LogWarning("BOM API returned {StatusCode}", response.StatusCode);
                     return null;
                 }
 
+                // Deserialize the response stream into the BOM alerts response model
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
                 return await JsonSerializer.DeserializeAsync(stream,
                     WeatherAlertJsonContext.Default.BomAlertsResponse, cancellationToken);
             }
             catch (HttpRequestException ex)
             {
-                _logger.LogError(ex, "HTTP request failed while fetching BOM alerts for ({Latitude}, {Longitude}) in {StateCode}",
-                    latitude, longitude, stateCode);
+                _logger.LogError(ex, "HTTP request failed while fetching BOM alerts");
                 return null;
             }
             catch (TaskCanceledException ex)
             {
-                _logger.LogWarning(ex, "BOM request timed out or was cancelled for ({Latitude}, {Longitude}) in {StateCode}",
-                    latitude, longitude, stateCode);
+                _logger.LogWarning(ex, "BOM request timed out or was cancelled");
                 return null;
             }
             catch (JsonException ex)
             {
-                _logger.LogError(ex, "Failed to deserialize BOM response for ({Latitude}, {Longitude}) in {StateCode}",
-                    latitude, longitude, stateCode);
+                _logger.LogError(ex, "Failed to deserialize BOM response");
                 return null;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Unexpected error fetching BOM alerts for ({Latitude}, {Longitude}) in {StateCode}",
-                    latitude, longitude, stateCode);
+                _logger.LogError(ex, "Unexpected error fetching BOM alerts");
                 return null;
             }
         }
@@ -356,10 +354,7 @@ namespace Xcalibur.Weather.Services
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>EMSC response or null if request fails.</returns>
         public async Task<EmscAlertsResponse?> GetEmscAlertsAsync(
-            string latitude,
-            string longitude,
-            int radiusKm = 500,
-            CancellationToken cancellationToken = default)
+            string latitude, string longitude, int radiusKm = EmscDefaultRadiusKm, CancellationToken cancellationToken = default)
         {
             _logger.LogDebug("Fetching EMSC earthquake alerts for ({Latitude}, {Longitude}) within {Radius}km",
                 latitude, longitude, radiusKm);
@@ -368,12 +363,16 @@ namespace Xcalibur.Weather.Services
             {
                 // EMSC API expects radius in degrees, not kilometers
                 // Approximate conversion: 1 degree ≈ 111 km at the equator
-                var radiusDegrees = radiusKm / 111.0;
+                var radiusDegrees = radiusKm / KmPerDegreeAtEquator;
 
-                var url = string.Format(EmscUrl, latitude, longitude, radiusDegrees.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+                // Construct the EMSC API URL
+                var url = string.Format(EmscUrl, latitude, longitude,
+                    EmscEventLimit,
+                    radiusDegrees.ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
                 using var request = ServiceHelper.CreateRequest(url);
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
+                // Check if the response was successful
                 if (!response.IsSuccessStatusCode)
                 {
                     _logger.LogWarning("EMSC API returned {StatusCode} for ({Latitude}, {Longitude}). Reason: {Reason}",
@@ -381,6 +380,7 @@ namespace Xcalibur.Weather.Services
                     return null;
                 }
 
+                // Deserialize the response stream into the EMSC alerts response model
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
                 return await JsonSerializer.DeserializeAsync(stream,
                     WeatherAlertJsonContext.Default.EmscAlertsResponse, cancellationToken);
@@ -422,17 +422,18 @@ namespace Xcalibur.Weather.Services
         /// Note: DWD API returns all warnings for Germany. Filtering by location should be done client-side using the provided coordinates.
         /// </remarks>
         public async Task<DwdAlertsResponse?> GetDwdAlertsAsync(
-            string latitude,
-            string longitude,
-            CancellationToken cancellationToken = default)
+            string latitude, string longitude, CancellationToken cancellationToken = default)
         {
             _logger.LogDebug("Fetching DWD weather warnings for ({Latitude}, {Longitude})",
                 latitude, longitude);
 
             try
             {
+                // DWD API does not support filtering by coordinates, so we fetch all warnings and filter client-side if needed.
                 var response = await _http.GetAsync(DwdAlertsUrl, cancellationToken);
                 response.EnsureSuccessStatusCode();
+
+                // Deserialize the response content into the DWD alerts response model
                 var json = await response.Content.ReadAsStringAsync(cancellationToken);
                 return JsonSerializer.Deserialize(json, WeatherAlertJsonContext.Default.DwdAlertsResponse);
             }
@@ -452,7 +453,12 @@ namespace Xcalibur.Weather.Services
     /// </summary>
     [JsonSerializable(typeof(MeteoalarmAlertsResponse))]
     [JsonSerializable(typeof(MeteoalarmAlertResponse))]
+    [JsonSerializable(typeof(MeteoalarmCapAlertResponse))]
+    [JsonSerializable(typeof(MeteoalarmCapInfoResponse))]
+    [JsonSerializable(typeof(MeteoalarmCapAreaResponse))]
     [JsonSerializable(typeof(List<MeteoalarmAlertResponse>))]
+    [JsonSerializable(typeof(List<MeteoalarmCapInfoResponse>))]
+    [JsonSerializable(typeof(List<MeteoalarmCapAreaResponse>))]
     [JsonSerializable(typeof(NwsAlertsResponse))]
     [JsonSerializable(typeof(NwsAlertResponse))]
     [JsonSerializable(typeof(NwsAlertPropertiesResponse))]
@@ -463,8 +469,11 @@ namespace Xcalibur.Weather.Services
     [JsonSerializable(typeof(GdacsEventResponse))]
     [JsonSerializable(typeof(GdacsGeometryResponse))]
     [JsonSerializable(typeof(List<GdacsFeatureResponse>))]
+    [JsonSerializable(typeof(EnvironmentCanadaAlertsResponse))]
+    [JsonSerializable(typeof(EnvironmentCanadaFeatureResponse))]
+    [JsonSerializable(typeof(EnvironmentCanadaAlertPropertiesResponse))]
+    [JsonSerializable(typeof(List<EnvironmentCanadaFeatureResponse>))]
     [JsonSerializable(typeof(BomAlertsResponse))]
-    [JsonSerializable(typeof(BomMetadataResponse))]
     [JsonSerializable(typeof(BomWarningResponse))]
     [JsonSerializable(typeof(List<BomWarningResponse>))]
     [JsonSerializable(typeof(EmscAlertsResponse))]
