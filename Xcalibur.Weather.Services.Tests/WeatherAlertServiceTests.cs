@@ -38,6 +38,26 @@ namespace Xcalibur.Weather.Services.Tests
         }
 
         [Fact]
+        public async Task GetMeteoalarmAlertsAsync_SendsCorrectUrl_ForMultiWordCountryName()
+        {
+            // Arrange
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json")
+            };
+            var handler = new RequestCapturingHandler(response);
+            using var http = new HttpClient(handler);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            await service.GetMeteoalarmAlertsAsync("United Kingdom", CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("feeds.meteoalarm.org/api/v1/warnings/feeds-united-kingdom");
+        }
+
+        [Fact]
         public async Task GetNwsAlertsAsync_SendsCorrectUrl()
         {
             // Arrange
@@ -446,6 +466,262 @@ namespace Xcalibur.Weather.Services.Tests
 
             // Assert
             result.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task GetNwsAlertsAsync_DeserializesResponse_WhenHttpOk()
+        {
+            // Arrange – real NWS API returns a GeoJSON FeatureCollection
+            var json =
+                """
+                {
+                  "type": "FeatureCollection",
+                  "features": [
+                    {
+                      "id": "https://api.weather.gov/alerts/NWS-IDP-PROD-001",
+                      "type": "Feature",
+                      "properties": {
+                        "id": "NWS-IDP-PROD-001",
+                        "areaDesc": "Washington DC Metro Area",
+                        "event": "Winter Storm Warning",
+                        "severity": "Extreme",
+                        "certainty": "Likely",
+                        "urgency": "Immediate",
+                        "headline": "Winter Storm Warning issued for Washington DC Metro Area",
+                        "status": "Actual",
+                        "messageType": "Alert",
+                        "senderName": "NWS Baltimore MD/Washington DC"
+                      }
+                    }
+                  ]
+                }
+                """;
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+
+            using var http = new HttpClient(new DelegatingHandlerStub(response));
+            http.Timeout = TimeSpan.FromSeconds(30);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetNwsAlertsAsync("38.89", "-77.03", CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            result!.Features.Should().HaveCount(1);
+            result.Features![0].Properties.Should().NotBeNull();
+            result.Features[0].Properties!.Id.Should().Be("NWS-IDP-PROD-001");
+            result.Features[0].Properties!.Event.Should().Be("Winter Storm Warning");
+            result.Features[0].Properties!.Severity.Should().Be("Extreme");
+            result.Features[0].Properties!.AreaDesc.Should().Be("Washington DC Metro Area");
+        }
+
+        [Fact]
+        public async Task GetGdacsAlertsAsync_DeserializesResponse_WhenHttpOk()
+        {
+            // Arrange – GDACS MAP endpoint returns a GeoJSON-like FeatureCollection
+            var json =
+                """
+                {
+                  "count": 1,
+                  "features": [
+                    {
+                      "type": "Feature",
+                      "properties": {
+                        "eventid": 1001,
+                        "eventname": "Earthquake 5.2 in Japan",
+                        "eventtype": "EQ",
+                        "alertlevel": "Orange",
+                        "country": "Japan",
+                        "iso3": "JPN",
+                        "fromdate": "2026-01-15T04:00:00",
+                        "todate": "2026-01-15T06:00:00"
+                      }
+                    }
+                  ]
+                }
+                """;
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+
+            using var http = new HttpClient(new DelegatingHandlerStub(response));
+            http.Timeout = TimeSpan.FromSeconds(30);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetGdacsAlertsAsync("35.68", "139.69", CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            result!.Count.Should().Be(1);
+            result.Features.Should().HaveCount(1);
+            result.Features![0].Properties.Should().NotBeNull();
+            result.Features[0].Properties!.EventName.Should().Be("Earthquake 5.2 in Japan");
+            result.Features[0].Properties!.EventType.Should().Be("EQ");
+            result.Features[0].Properties!.AlertLevel.Should().Be("Orange");
+            result.Features[0].Properties!.Country.Should().Be("Japan");
+        }
+
+        [Fact]
+        public async Task GetEmscAlertsAsync_DeserializesResponse_WhenHttpOk()
+        {
+            // Arrange – EMSC FDSN returns a GeoJSON FeatureCollection
+            var json =
+                """
+                {
+                  "type": "FeatureCollection",
+                  "features": [
+                    {
+                      "type": "Feature",
+                      "id": "20260115_0000001",
+                      "properties": {
+                        "mag": 4.5,
+                        "magType": "ml",
+                        "time": "2026-01-15T10:00:00.000Z",
+                        "flynn_region": "Central Italy",
+                        "depth": 10,
+                        "evtype": "earthquake",
+                        "auth": "INGV",
+                        "unid": "20260115_0000001"
+                      }
+                    }
+                  ]
+                }
+                """;
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+
+            using var http = new HttpClient(new DelegatingHandlerStub(response));
+            http.Timeout = TimeSpan.FromSeconds(30);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetEmscAlertsAsync("42.00", "13.00", 300, CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            result!.Features.Should().HaveCount(1);
+            result.Features![0].Id.Should().Be("20260115_0000001");
+            result.Features[0].Properties.Should().NotBeNull();
+            result.Features[0].Properties!.Magnitude.Should().Be(4.5);
+            result.Features[0].Properties!.Region.Should().Be("Central Italy");
+            result.Features[0].Properties!.Depth.Should().Be(10);
+            result.Features[0].Properties!.Authority.Should().Be("INGV");
+        }
+
+        [Fact]
+        public async Task GetDwdAlertsAsync_DeserializesResponse_WhenHttpOk()
+        {
+            // Arrange – DWD returns all German warnings as nested dictionaries:
+            // outer key = region code, inner key = warning ID, value = DwdWarningResponse
+            var json =
+                """
+                {
+                  "time": 1736934000000,
+                  "warnings": {
+                    "105315000": {
+                      "warn-001": {
+                        "start": 1736931600000,
+                        "end": 1736953200000,
+                        "event": "FROST",
+                        "headline": "Amtliche WARNUNG vor FROST",
+                        "description": "Leichter Frost um -3 Grad.",
+                        "instruction": "Schutz empfohlen.",
+                        "level": 1,
+                        "type": 22,
+                        "stateShort": "BY",
+                        "regionName": "München"
+                      }
+                    }
+                  }
+                }
+                """;
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+
+            using var http = new HttpClient(new DelegatingHandlerStub(response));
+            http.Timeout = TimeSpan.FromSeconds(30);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetDwdAlertsAsync("48.1351", "11.5820", CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            result!.Warnings.Should().ContainKey("105315000");
+            var regionWarnings = result.Warnings!["105315000"];
+            regionWarnings.Should().ContainKey("warn-001");
+            var warning = regionWarnings["warn-001"];
+            warning.Event.Should().Be("FROST");
+            warning.Level.Should().Be(1);
+            warning.StateShort.Should().Be("BY");
+            warning.RegionName.Should().Be("München");
+        }
+
+        [Fact]
+        public async Task GetMeteoalarmAlertsAsync_ReturnsNull_ForUnknownCountry()
+        {
+            // Arrange – country not present in the feed-slug dictionary
+            using var http = new HttpClient(new DelegatingHandlerStub(new HttpResponseMessage(HttpStatusCode.OK)));
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetMeteoalarmAlertsAsync("Narnia", CancellationToken.None);
+
+            // Assert – no HTTP call should be attempted; null is returned immediately
+            result.Should().BeNull();
+        }
+
+        [Theory]
+        [InlineData(null, "0.00")]
+        [InlineData("", "0.00")]
+        [InlineData("  ", "0.00")]
+        [InlineData("39.43", null)]
+        [InlineData("39.43", "")]
+        [InlineData("39.43", "  ")]
+        public async Task GetNwsAlertsAsync_ReturnsNull_ForNullOrWhitespaceCoordinates(string? lat, string? lon)
+        {
+            // Arrange
+            using var http = new HttpClient(new DelegatingHandlerStub(new HttpResponseMessage(HttpStatusCode.OK)));
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetNwsAlertsAsync(lat!, lon!, CancellationToken.None);
+
+            // Assert – guard clause returns null without making an HTTP request
+            result.Should().BeNull();
+        }
+
+        [Fact]
+        public void Constructor_ThrowsArgumentNullException_ForNullHttpClient()
+        {
+            // Act
+            var act = () => new WeatherAlertService(null!, NullLogger<WeatherAlertService>.Instance);
+
+            // Assert
+            act.Should().Throw<ArgumentNullException>().WithParameterName("httpClient");
+        }
+
+        [Fact]
+        public void Constructor_ThrowsArgumentNullException_ForNullLogger()
+        {
+            // Act
+            var act = () => new WeatherAlertService(new HttpClient(), null!);
+
+            // Assert
+            act.Should().Throw<ArgumentNullException>().WithParameterName("logger");
         }
 
         [Fact]

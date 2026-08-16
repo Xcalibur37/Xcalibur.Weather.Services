@@ -21,10 +21,11 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 
 ## Latest Updates
 
-- **Package version**: `1.1.5`
+- **Package version**: `1.1.6`
 - **Models package dependency**: `1.1.5`
 - **Target framework**: .NET 10.0
-- **Latest release**: Migrated WeatherAlertService to current Meteoalarm, Environment Canada GeoMet, and BOM v1 alert APIs; refreshed alert models, examples, and regression coverage
+- **Latest release**: Expanded `WeatherAlertService` test suite with deserialization, guard-clause, and constructor null-check tests for all seven alert providers; total test count raised to 158
+- Migrated WeatherAlertService to current Meteoalarm, Environment Canada GeoMet, and BOM v1 alert APIs; refreshed alert models, examples, and regression coverage
 - Added `AtmosporeService` for pollen forecast data from Atmospore API
 - Added `WeatherAlertService` for multi-provider weather alerts (Meteoalarm, NWS, GDACS, Environment Canada, BOM Australia, EMSC, DWD)
 - Added `WeatherObservationService` orchestration with regional providers and METAR fallback
@@ -33,7 +34,7 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 - Added source-generated METAR observation JSON handling for Native AOT compatibility
 - Added METAR visibility handling for numeric, string, and null `visib` payloads
 - Optimized METAR widening-search logic and replaced magic numbers with named constants
-- **All 144 unit tests passing** with comprehensive coverage across all services
+- **All 158 unit tests passing** with comprehensive coverage across all services
 
 ## 📋 Table of Contents
 
@@ -91,7 +92,7 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 ## 🔧 Technology
 
 - **Target Framework**: .NET 10.0
-- **Current Package Version**: 1.1.5
+- **Current Package Version**: 1.1.6
 - **Dependencies**:
   - Microsoft.Extensions.Hosting (v10.0.11) - For logging and dependency injection abstractions
   - Xcalibur.Weather.Models (v1.1.5) - Shared models and DTOs
@@ -728,7 +729,7 @@ if (locations != null)
 
 The project includes comprehensive unit tests in the `Xcalibur.Weather.Services.Tests` project.
 
-Current test status: **144 passing tests** across the solution, including updated regression coverage for WeatherAlertService endpoint migrations and observation-service behavior.
+Current test status: **158 passing tests** across the solution, including full deserialization, guard-clause, and constructor null-check coverage for WeatherAlertService and updated regression coverage for endpoint migrations and observation-service behavior.
 
 ### Running Tests
 
@@ -744,7 +745,7 @@ All tests use:
 
 ### Test Statistics
 
-- **Total Tests**: 121
+- **Total Tests**: 158
 - **Status**: ✅ All passing
 - **Coverage**: Comprehensive unit tests for all services
 
@@ -781,10 +782,14 @@ All tests use:
 - Error handling for bad requests
 - Invalid JSON response handling
 
-**WeatherAlertServiceTests**
-- Individual provider alert retrieval (Meteoalarm, NWS, GDACS, Environment Canada, BOM, EMSC, DWD)
-- User-Agent header management
-- Error handling for all alert sources
+**WeatherAlertServiceTests** (33 tests)
+- URL construction for all seven providers (Meteoalarm, NWS, GDACS, Environment Canada, BOM, EMSC, DWD)
+- Response deserialization for all seven providers with realistic JSON payloads
+- Guard-clause validation: unknown Meteoalarm country returns `null` without making an HTTP request
+- `[Theory]` coverage for null, empty, and whitespace latitude/longitude on NWS
+- Constructor `ArgumentNullException` for null `HttpClient` and null `ILogger`
+- Non-success HTTP status handling for all seven providers
+- User-Agent header preservation
 
 **ObservationServicesTests**
 - Region resolution by latitude/longitude
@@ -935,7 +940,13 @@ set ATMOSPORE_API_KEY=your_key_here
 
 ## 📜 Version History
 
-### v1.1.5 (Current)
+### v1.1.6 (Current)
+- Added deserialization tests for all seven alert providers (NWS, GDACS, EMSC, DWD, Meteoalarm, Environment Canada, BOM)
+- Added guard-clause test: unknown Meteoalarm country returns `null` immediately without making an HTTP request
+- Added `[Theory]` test covering null, empty, and whitespace latitude/longitude for `GetNwsAlertsAsync`
+- Added constructor `ArgumentNullException` tests for null `HttpClient` and null `ILogger`
+
+### v1.1.5
 - Migrated `WeatherAlertService` Meteoalarm integration from the retired coordinate-based API to the current country-feed warnings API
 - Migrated `WeatherAlertService` Environment Canada integration from the retired RSS/XML feed to the GeoMet `Current-Alerts` GeoJSON endpoint
 - Migrated `WeatherAlertService` BOM integration from the retired FWO warnings endpoint to the BOM v1 national warnings API

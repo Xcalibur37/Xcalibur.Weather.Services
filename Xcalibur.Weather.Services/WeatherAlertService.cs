@@ -45,6 +45,56 @@ namespace Xcalibur.Weather.Services
 
         private const string DwdAlertsUrl = "https://www.dwd.de/DWD/warnungen/warnapp/json/warnings.json";
 
+        /// <summary>
+        /// Maps display country names (and the special "Europe" region) to their
+        /// canonical Meteoalarm feed slugs. The lookup is case-sensitive after
+        /// trimming; pass the country name exactly as listed here.
+        /// </summary>
+        private static readonly Dictionary<string, string> MeteoalarmFeedSlugs =
+            new(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Europe",                  "europe"                      },
+                { "Andorra",                 "andorra"                     },
+                { "Austria",                 "austria"                     },
+                { "Belgium",                 "belgium"                     },
+                { "Bosnia and Herzegovina",  "bosnia-herzegovina"          },
+                { "Bulgaria",                "bulgaria"                    },
+                { "Croatia",                 "croatia"                     },
+                { "Cyprus",                  "cyprus"                      },
+                { "Czech Republic",          "czechia"                     },
+                { "Denmark",                 "denmark"                     },
+                { "Estonia",                 "estonia"                     },
+                { "Finland",                 "finland"                     },
+                { "France",                  "france"                      },
+                { "Germany",                 "germany"                     },
+                { "Greece",                  "greece"                      },
+                { "Hungary",                 "hungary"                     },
+                { "Iceland",                 "iceland"                     },
+                { "Ireland",                 "ireland"                     },
+                { "Israel",                  "israel"                      },
+                { "Italy",                   "italy"                       },
+                { "Latvia",                  "latvia"                      },
+                { "Lithuania",               "lithuania"                   },
+                { "Luxembourg",              "luxembourg"                  },
+                { "Malta",                   "malta"                       },
+                { "Moldova",                 "moldova"                     },
+                { "Montenegro",              "montenegro"                  },
+                { "Netherlands",             "netherlands"                 },
+                { "North Macedonia",         "republic-of-north-macedonia" },
+                { "Norway",                  "norway"                      },
+                { "Poland",                  "poland"                      },
+                { "Portugal",                "portugal"                    },
+                { "Romania",                 "romania"                     },
+                { "Serbia",                  "serbia"                      },
+                { "Slovakia",                "slovakia"                    },
+                { "Slovenia",                "slovenia"                    },
+                { "Spain",                   "spain"                       },
+                { "Sweden",                  "sweden"                      },
+                { "Switzerland",             "switzerland"                 },
+                { "Ukraine",                 "ukraine"                     },
+                { "United Kingdom",          "united-kingdom"              },
+            };
+
         #endregion
 
         #region Constructors
@@ -67,15 +117,21 @@ namespace Xcalibur.Weather.Services
         /// <summary>
         /// Gets weather alerts from the Meteoalarm feeds API for a given country.
         /// </summary>
-        /// <param name="countryName">The country name as used by the feeds API (e.g., "austria", "germany").</param>
+        /// <param name="countryName">The country name (e.g., "Austria", "United Kingdom"). Must match a known Meteoalarm feed.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>Meteoalarm response or null on error.</returns>
+        /// <returns>Meteoalarm response or null if the country is not supported or an error occurs.</returns>
         public async Task<MeteoalarmAlertsResponse?> GetMeteoalarmAlertsAsync(
             string countryName, CancellationToken cancellationToken = default)
         {
             try
             {
-                var url = string.Format(MeteoalarmUrl, countryName.ToLowerInvariant());
+                if (!MeteoalarmFeedSlugs.TryGetValue(countryName.Trim(), out var countrySlug))
+                {
+                    _logger.LogWarning("No Meteoalarm feed found for country: {CountryName}", countryName);
+                    return null;
+                }
+
+                var url = string.Format(MeteoalarmUrl, countrySlug);
                 _logger.LogDebug("Fetching Meteoalarm alerts for country: {CountryName}", countryName);
 
                 // Create and send the HTTP request
@@ -116,7 +172,6 @@ namespace Xcalibur.Weather.Services
                 return null;
             }
         }
-
 
         /// <summary>
         /// Gets weather alerts from NWS (National Weather Service) API.
