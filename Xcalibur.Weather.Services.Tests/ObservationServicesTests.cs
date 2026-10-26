@@ -24,7 +24,7 @@ namespace Xcalibur.Weather.Services.Tests
         [InlineData(-23.5505, -46.6333, WeatherRegion.GlobalFallback)]
         public void DetermineRegion_ReturnsExpectedRegion(double latitude, double longitude, WeatherRegion expectedRegion)
         {
-            var region = ObservationRegionResolver.DetermineRegion(latitude, longitude);
+            var region = ObservationRegionResolver.DetermineRegion(null, latitude, longitude);
 
             region.Should().Be(expectedRegion);
         }
@@ -545,7 +545,9 @@ namespace Xcalibur.Weather.Services.Tests
 
             var service = CreateWeatherObservationService(handler);
 
-            var result = await service.GetObservationAsync(38.8894, -77.0352, CancellationToken.None);
+            var result = await service.GetObservationAsync(
+                new Xcalibur.Weather.Models.Implementation.Geocoding.AddressLocationModel { Latitude = "38.8894", Longitude = "-77.0352" },
+                CancellationToken.None);
 
             result.Should().NotBeNull();
             result!.StationId.Should().Be("KDCA");
@@ -603,7 +605,9 @@ namespace Xcalibur.Weather.Services.Tests
 
             var service = CreateWeatherObservationService(handler);
 
-            var result = await service.GetObservationAsync(51.0447, -114.0719, CancellationToken.None);
+            var result = await service.GetObservationAsync(
+                new Xcalibur.Weather.Models.Implementation.Geocoding.AddressLocationModel { Latitude = "51.0447", Longitude = "-114.0719" },
+                CancellationToken.None);
 
             result.Should().NotBeNull();
             result!.StationId.Should().Be("CYYC");

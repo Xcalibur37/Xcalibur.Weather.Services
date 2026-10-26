@@ -259,7 +259,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new OpenMeteoService(http, NullLogger<OpenMeteoService>.Instance);
 
             // Act - call without specifying forecastDays
-            var result = await service.GetHourlyAirQualityAsync("39.43", "-77.80", cancellationToken: CancellationToken.None);
+            var result = await service.GetHourlyAirQualityAsync("39.43", "-77.80", token: CancellationToken.None);
 
             // Assert
             result.Should().NotBeNull();

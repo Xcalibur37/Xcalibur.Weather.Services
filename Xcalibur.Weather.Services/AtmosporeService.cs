@@ -18,7 +18,7 @@ namespace Xcalibur.Weather.Services
 
         private const string BaseUrl = "https://pollenapi.com/v1/pollen";
         private const string TestUrl = BaseUrl + "?lon=-77.804161&lat=39.4300996&dt=2026-05-27&forecast_days=1";
-        private const string ForecastUrlTemplate = BaseUrl + "?lon={0}&lat={1}&dt={2}&forecast_days={3}";
+        private const string ForecastUrl = BaseUrl + "?lon={0}&lat={1}&dt={2}&forecast_days={3}";
         private Dictionary<string, string> _headers = new();
 
         /// <summary>
@@ -95,7 +95,7 @@ namespace Xcalibur.Weather.Services
                     : date;
 
                 // Construct the API URL with query parameters
-                var url = string.Format(ForecastUrlTemplate, longitude, latitude, dt, forecastDays);
+                var url = string.Format(ForecastUrl, longitude, latitude, dt, forecastDays);
                 _logger.LogDebug("Fetching Atmospore pollen forecast for ({Latitude}, {Longitude}) on {Date}", latitude, longitude, dt);
 
                 // The Atmospore API uses the x-api-key header for authentication, so we need to include that in our request

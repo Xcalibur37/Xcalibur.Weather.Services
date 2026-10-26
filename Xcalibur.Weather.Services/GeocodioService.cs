@@ -16,8 +16,10 @@ namespace Xcalibur.Weather.Services
         private readonly ILogger _logger;
 
         // Use source-generated context for AOT and trimming safety
-        private const string TestUrl = "https://api.geocod.io/v1.9/geocode?api_key={0}";
-        private const string GeocodioUrl = "https://api.geocod.io/v1.9/geocode?q={0}&country={1}&api_key={2}";
+
+        private const string BaseUrl = "https://api.geocod.io/v1.9/geocode";
+        private const string TestUrl = BaseUrl + "?api_key={0}";
+        private const string GeocodioUrl = BaseUrl + "?api_key={0}&q={1}&country={2}";
 
         /// <summary>
         /// Initializes a new instance of the <see cref="GeocodioService" /> class.
@@ -77,7 +79,7 @@ namespace Xcalibur.Weather.Services
         {
             try
             {
-                var url = string.Format(GeocodioUrl, query, country, _token);
+                var url = string.Format(GeocodioUrl, _token, query, country);
                 _logger.LogDebug("Fetching location data for query: '{Query}' in country: '{Country}'", query, country);
 
                 // Create the request and send it

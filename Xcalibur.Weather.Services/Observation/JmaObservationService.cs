@@ -14,9 +14,10 @@ namespace Xcalibur.Weather.Services.Observation;
 /// </summary>
 public class JmaObservationService : ObservationServiceBase
 {
-    private const string LatestTimeUrl = "https://www.jma.go.jp/bosai/amedas/data/latest_time.txt";
-    private const string StationTableUrl = "https://www.jma.go.jp/bosai/amedas/const/amedastable.json";
-    private const string MapDataUrl = "https://www.jma.go.jp/bosai/amedas/data/map/{0}.json";
+    private const string BaseUrl = "https://www.jma.go.jp/bosai/amedas";
+    private const string LatestTimeUrl = BaseUrl + "/data/latest_time.txt";
+    private const string StationTableUrl = BaseUrl + "/const/amedastable.json";
+    private const string MapDataUrl = BaseUrl + "/data/map/{0}.json";
 
     // Wind direction sector → degrees (1=N, 2=NNE, ... 16=NNW; 0=calm)
     private static readonly double?[] WindSectorDegrees =

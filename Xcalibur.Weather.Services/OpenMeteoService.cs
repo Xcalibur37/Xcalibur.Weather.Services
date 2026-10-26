@@ -106,9 +106,10 @@ namespace Xcalibur.Weather.Services
         /// <param name="latitude">The latitude.</param>
         /// <param name="longitude">The longitude.</param>
         /// <param name="targetModel">An explicit target model. If one is not specified, the system determines the best default based on the location.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        public async Task<CurrentWeatherResponse?> GetCurrentWeatherAsync(string latitude, string longitude, string targetModel = "", CancellationToken cancellationToken = default)
+        public async Task<CurrentWeatherResponse?> GetCurrentWeatherAsync(string latitude, string longitude, string targetModel = "", 
+            CancellationToken token = default)
         {
             try
             {
@@ -119,7 +120,7 @@ namespace Xcalibur.Weather.Services
 
                 // Create and send HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
 
                 // Check for non-success status code
                 if (!response.IsSuccessStatusCode)
@@ -130,8 +131,8 @@ namespace Xcalibur.Weather.Services
                 }
 
                 // Simple streaming deserialize
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return await JsonSerializer.DeserializeAsync(stream, OpenMeteoJsonContext.Default.CurrentWeatherResponse, cancellationToken);
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                return await JsonSerializer.DeserializeAsync(stream, OpenMeteoJsonContext.Default.CurrentWeatherResponse, token);
             }
             catch (HttpRequestException ex)
             {
@@ -166,9 +167,10 @@ namespace Xcalibur.Weather.Services
         /// <param name="latitude">The latitude.</param>
         /// <param name="longitude">The longitude.</param>
         /// <param name="targetModel">An explicit target model. If one is not specified, the system determines the best default based on the location.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        public async Task<ShortTermForecastResponse?> GetShortTermForecastAsync(string latitude, string longitude, string targetModel = "", CancellationToken cancellationToken = default)
+        public async Task<ShortTermForecastResponse?> GetShortTermForecastAsync(string latitude, string longitude, string targetModel = "", 
+            CancellationToken token = default)
         {
             try
             {
@@ -179,7 +181,7 @@ namespace Xcalibur.Weather.Services
 
                 // Create and send HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
 
                 // Check for non-success status code
                 if (!response.IsSuccessStatusCode)
@@ -190,8 +192,8 @@ namespace Xcalibur.Weather.Services
                 }
 
                 // Simple streaming deserialize
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return await JsonSerializer.DeserializeAsync(stream, OpenMeteoJsonContext.Default.ShortTermForecastResponse, cancellationToken);
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                return await JsonSerializer.DeserializeAsync(stream, OpenMeteoJsonContext.Default.ShortTermForecastResponse, token);
             }
             catch (HttpRequestException ex)
             {
@@ -227,13 +229,13 @@ namespace Xcalibur.Weather.Services
         /// <param name="forecastDays">The forecast days.</param>
         /// <param name="pastDays">The past days.</param>
         /// <param name="targetModel">An explicit target model. If one is not specified, the system determines the best default based on the location.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The cancellation token.</param>
         /// <returns></returns>
-        public async Task<HourlyWeatherResponse?> GetHourlyForecastAsync(string latitude, string longitude, int forecastDays = 1, int pastDays = 0, string targetModel = "", CancellationToken cancellationToken = default)
+        public async Task<HourlyWeatherResponse?> GetHourlyForecastAsync(string latitude, string longitude, int forecastDays = 1, int pastDays = 0, string targetModel = "", CancellationToken token = default)
         {
             var model = !string.IsNullOrEmpty(targetModel) ? targetModel : GetBestHourlyForecastModel(latitude, longitude);
             return await GetHourlyForecastInternalAsync(model, latitude, longitude, forecastDays, pastDays,
-                HourlyForecast48HoursUrl, "Hourly Forecast", cancellationToken);
+                HourlyForecast48HoursUrl, "Hourly Forecast", token);
         }
 
         /// <summary>
@@ -243,11 +245,12 @@ namespace Xcalibur.Weather.Services
         /// <param name="longitude">The longitude.</param>
         /// <param name="forecastDays">The forecast days.</param>
         /// <param name="pastDays">The past days.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        public async Task<HourlyWeatherResponse?> GetHourlyForecastSupplementalAsync(string latitude, string longitude, int forecastDays = 1, int pastDays = 0, CancellationToken cancellationToken = default)
+        public async Task<HourlyWeatherResponse?> GetHourlyForecastSupplementalAsync(string latitude, string longitude, int forecastDays = 1, 
+            int pastDays = 0, CancellationToken token = default)
             => await GetHourlyForecastInternalAsync("best_match", latitude, longitude, forecastDays, pastDays,
-                HourlyForecast48HoursSupplementalUrl, "Supplemental Hourly Forecast", cancellationToken);
+                HourlyForecast48HoursSupplementalUrl, "Supplemental Hourly Forecast", token);
 
         /// <summary>
         /// Calls the Open‑Meteo hourly endpoint and deserializes the root response.
@@ -259,9 +262,10 @@ namespace Xcalibur.Weather.Services
         /// <param name="pastDays">The past days.</param>
         /// <param name="urlTemplate">The URL template.</param>
         /// <param name="title">The title.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        private async Task<HourlyWeatherResponse?> GetHourlyForecastInternalAsync(string model, string latitude, string longitude, int forecastDays, int pastDays, string urlTemplate, string title, CancellationToken cancellationToken = default)
+        private async Task<HourlyWeatherResponse?> GetHourlyForecastInternalAsync(string model, string latitude, string longitude, 
+            int forecastDays, int pastDays, string urlTemplate, string title, CancellationToken token = default)
         {
             try
             {
@@ -270,7 +274,7 @@ namespace Xcalibur.Weather.Services
 
                 // Create and send HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
 
                 // Check for non-success status code
                 if (!response.IsSuccessStatusCode)
@@ -281,8 +285,8 @@ namespace Xcalibur.Weather.Services
                 }
 
                 // Simple streaming deserialize
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return await JsonSerializer.DeserializeAsync<HourlyWeatherResponse?>(stream, OpenMeteoJsonContext.Default.HourlyWeatherResponse, cancellationToken);
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                return await JsonSerializer.DeserializeAsync<HourlyWeatherResponse?>(stream, OpenMeteoJsonContext.Default.HourlyWeatherResponse, token);
             }
             catch (HttpRequestException ex)
             {
@@ -312,9 +316,10 @@ namespace Xcalibur.Weather.Services
         /// <param name="latitude">The latitude.</param>
         /// <param name="longitude">The longitude.</param>
         /// <param name="dateValue">The date value.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        public async Task<HourlyWeatherResponse?> GetYesterdayHourlyForecastAsync(string latitude, string longitude, string dateValue, CancellationToken cancellationToken = default)
+        public async Task<HourlyWeatherResponse?> GetYesterdayHourlyForecastAsync(string latitude, string longitude, 
+            string dateValue, CancellationToken token = default)
         {
             try
             {
@@ -323,7 +328,7 @@ namespace Xcalibur.Weather.Services
 
                 // Create and send HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
 
                 // Check for non-success status code
                 if (!response.IsSuccessStatusCode)
@@ -334,8 +339,8 @@ namespace Xcalibur.Weather.Services
                 }
 
                 // Simple streaming deserialize
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return await JsonSerializer.DeserializeAsync<HourlyWeatherResponse?>(stream, OpenMeteoJsonContext.Default.HourlyWeatherResponse, cancellationToken);
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                return await JsonSerializer.DeserializeAsync<HourlyWeatherResponse?>(stream, OpenMeteoJsonContext.Default.HourlyWeatherResponse, token);
             }
             catch (HttpRequestException ex)
             {
@@ -376,13 +381,13 @@ namespace Xcalibur.Weather.Services
         /// <param name="forecastDays">The forecast days.</param>
         /// <param name="pastDays">The past days.</param>
         /// <param name="targetModel">An explicit target model. If one is not specified, the system determines the best default based on the location.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        public async Task<DailyWeatherResponse?> GetDailyForecastAsync(string latitude, string longitude, int forecastDays = 7, int pastDays = 0, string targetModel = "", CancellationToken cancellationToken = default)
+        public async Task<DailyWeatherResponse?> GetDailyForecastAsync(string latitude, string longitude, int forecastDays = 7, 
+            int pastDays = 0, string targetModel = "", CancellationToken token = default)
         {
             var model = !string.IsNullOrEmpty(targetModel) ? targetModel : GetBestDailyForecastModel(latitude, longitude);
-            return await GetDailyForecastInternalAsync(model, latitude, longitude, forecastDays, pastDays,
-                DailyForecastUrl, "Daily Forecast", cancellationToken);
+            return await GetDailyForecastInternalAsync(model, latitude, longitude, forecastDays, pastDays, DailyForecastUrl, token);
 
         }
 
@@ -393,11 +398,12 @@ namespace Xcalibur.Weather.Services
         /// <param name="longitude">The longitude.</param>
         /// <param name="forecastDays">The forecast days.</param>
         /// <param name="pastDays">The past days.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        public async Task<DailyWeatherResponse?> GetDailyForecastSupplementalAsync(string latitude, string longitude, int forecastDays = 1, int pastDays = 0, CancellationToken cancellationToken = default)
+        public async Task<DailyWeatherResponse?> GetDailyForecastSupplementalAsync(string latitude, string longitude, 
+            int forecastDays = 1, int pastDays = 0, CancellationToken token = default)
             => await GetDailyForecastInternalAsync("gfs_seamless", latitude, longitude, forecastDays, pastDays,
-                DailyForecast48HoursSupplementalUrl, "Supplemental Daily Forecast", cancellationToken);
+                DailyForecast48HoursSupplementalUrl, token);
 
         /// <summary>
         /// Gets the daily forecast for the given coordinates and number of days using a specific model.
@@ -408,10 +414,10 @@ namespace Xcalibur.Weather.Services
         /// <param name="forecastDays">The forecast days.</param>
         /// <param name="pastDays">The past days.</param>
         /// <param name="urlTemplate">The URL template.</param>
-        /// <param name="title">The title.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        private async Task<DailyWeatherResponse?> GetDailyForecastInternalAsync(string model, string latitude, string longitude, int forecastDays, int pastDays, string urlTemplate, string title, CancellationToken cancellationToken = default)
+        private async Task<DailyWeatherResponse?> GetDailyForecastInternalAsync(string model, string latitude, string longitude, 
+            int forecastDays, int pastDays, string urlTemplate, CancellationToken token = default)
         {
             try
             {
@@ -420,7 +426,7 @@ namespace Xcalibur.Weather.Services
 
                 // Create and send HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
 
                 // Check for non-success status code
                 if (!response.IsSuccessStatusCode)
@@ -431,8 +437,8 @@ namespace Xcalibur.Weather.Services
                 }
 
                 // Simple streaming deserialize
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return await JsonSerializer.DeserializeAsync<DailyWeatherResponse?>(stream, OpenMeteoJsonContext.Default.DailyWeatherResponse, cancellationToken);
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                return await JsonSerializer.DeserializeAsync<DailyWeatherResponse?>(stream, OpenMeteoJsonContext.Default.DailyWeatherResponse, token);
             }
             catch (HttpRequestException ex)
             {
@@ -463,9 +469,9 @@ namespace Xcalibur.Weather.Services
         /// <param name="longitude">The longitude.</param>
         /// <param name="startDateValue">The start date value.</param>
         /// <param name="endDateValue">The end date value.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        public async Task<DailyWeatherResponse?> GetYesterdayDailyForecastAsync(string latitude, string longitude, string startDateValue, string endDateValue, CancellationToken cancellationToken = default)
+        public async Task<DailyWeatherResponse?> GetYesterdayDailyForecastAsync(string latitude, string longitude, string startDateValue, string endDateValue, CancellationToken token = default)
         {
             try
             {
@@ -474,7 +480,7 @@ namespace Xcalibur.Weather.Services
 
                 // Create and send HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
 
                 // Check for non-success status code
                 if (!response.IsSuccessStatusCode)
@@ -485,8 +491,8 @@ namespace Xcalibur.Weather.Services
                 }
 
                 // Simple streaming deserialize
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return await JsonSerializer.DeserializeAsync<DailyWeatherResponse?>(stream, OpenMeteoJsonContext.Default.DailyWeatherResponse, cancellationToken);
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                return await JsonSerializer.DeserializeAsync<DailyWeatherResponse?>(stream, OpenMeteoJsonContext.Default.DailyWeatherResponse, token);
             }
             catch (HttpRequestException ex)
             {
@@ -523,9 +529,10 @@ namespace Xcalibur.Weather.Services
         /// </summary>
         /// <param name="latitude">The latitude.</param>
         /// <param name="longitude">The longitude.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        public async Task<CurrentAirQualityResponse?> GetCurrentAirQualityAsync(string latitude, string longitude, CancellationToken cancellationToken = default)
+        public async Task<CurrentAirQualityResponse?> GetCurrentAirQualityAsync(string latitude, string longitude, 
+            CancellationToken token = default)
         {
             try
             {
@@ -534,7 +541,7 @@ namespace Xcalibur.Weather.Services
 
                 // Create and send HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
 
                 // Check for non-success status code
                 if (!response.IsSuccessStatusCode)
@@ -545,8 +552,8 @@ namespace Xcalibur.Weather.Services
                 }
 
                 // Simple streaming deserialize
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return await JsonSerializer.DeserializeAsync<CurrentAirQualityResponse?>(stream, OpenMeteoJsonContext.Default.CurrentAirQualityResponse, cancellationToken);
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                return await JsonSerializer.DeserializeAsync<CurrentAirQualityResponse?>(stream, OpenMeteoJsonContext.Default.CurrentAirQualityResponse, token);
             }
             catch (HttpRequestException ex)
             {
@@ -577,9 +584,9 @@ namespace Xcalibur.Weather.Services
         /// <param name="longitude">The longitude.</param>
         /// <param name="forecastDays">The forecast days.</param>
         /// <param name="pastDays">The past days.</param>
-        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <param name="token">The token.</param>
         /// <returns></returns>
-        public async Task<HourlyAirQualityResponse?> GetHourlyAirQualityAsync(string latitude, string longitude, int forecastDays = 1, int pastDays = 0, CancellationToken cancellationToken = default)
+        public async Task<HourlyAirQualityResponse?> GetHourlyAirQualityAsync(string latitude, string longitude, int forecastDays = 1, int pastDays = 0, CancellationToken token = default)
         {
             try
             {
@@ -588,7 +595,7 @@ namespace Xcalibur.Weather.Services
 
                 // Create and send HTTP request
                 using var request = ServiceHelper.CreateRequest(url);
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
 
                 // Check for non-success status code
                 if (!response.IsSuccessStatusCode)
@@ -599,8 +606,8 @@ namespace Xcalibur.Weather.Services
                 }
 
                 // Simple streaming deserialize
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return await JsonSerializer.DeserializeAsync<HourlyAirQualityResponse?>(stream, OpenMeteoJsonContext.Default.HourlyAirQualityResponse, cancellationToken);
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                return await JsonSerializer.DeserializeAsync<HourlyAirQualityResponse?>(stream, OpenMeteoJsonContext.Default.HourlyAirQualityResponse, token);
             }
             catch (HttpRequestException ex)
             {

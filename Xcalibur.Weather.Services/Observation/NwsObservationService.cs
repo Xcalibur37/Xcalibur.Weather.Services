@@ -9,27 +9,33 @@ namespace Xcalibur.Weather.Services.Observation;
 /// <summary>
 /// Service to fetch weather observations from NWS (National Weather Service) - United States
 /// </summary>
-public class NwsObservationService
+public class NwsObservationService : IObservationProvider
 {
     private readonly HttpClient _http;
     private readonly ILogger _logger;
-    private const string PointsUrl = "https://api.weather.gov/points/{0},{1}";
-    private const string StationObservationUrl = "https://api.weather.gov/stations/{0}/observations/latest";
+    private const string BaseUrl = "https://api.weather.gov";
+    private const string PointsUrl = BaseUrl + "/points/{0},{1}";
+    private const string StationObservationUrl = BaseUrl + "/stations/{0}/observations/latest";
+    private const int MaxStationsToTry = 5;
+    private const int ParallelStationLookups = 3;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="NwsObservationService"/> class.
     /// </summary>
     /// <param name="httpClient">The HTTP client.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="timeProvider">Optional time provider (defaults to system time).</param>
     /// <exception cref="ArgumentNullException">
     /// httpClient
     /// or
     /// logger
     /// </exception>
-    public NwsObservationService(HttpClient httpClient, ILogger logger)
+    public NwsObservationService(HttpClient httpClient, ILogger logger, TimeProvider? timeProvider = null)
     {
         _http = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -52,16 +58,42 @@ public class NwsObservationService
                 return null;
             }
 
-            // Step 2: Get nearest station
-            var station = await GetNearestStationAsync(stationsUrl, cancellationToken);
-            if (station == null)
+            // Step 2: Get nearby stations (ordered by distance)
+            var stations = await GetNearbyStationsAsync(stationsUrl, cancellationToken);
+            if (stations.Count == 0)
             {
                 _logger.LogWarning("No observation station found for ({Lat}, {Lon})", latitude, longitude);
                 return null;
             }
 
-            // Step 3: Get latest observation from station
-            return await GetStationObservationAsync(station, cancellationToken);
+            // Step 3: Query the nearest stations in parallel to cut latency, then evaluate in distance order
+            var parallelCount = Math.Min(ParallelStationLookups, stations.Count);
+            var results = await Task.WhenAll(stations.Take(parallelCount)
+                .Select(s => GetStationObservationAsync(s, cancellationToken)));
+
+            WeatherObservation? firstAvailable = null;
+            foreach (var observation in results)
+            {
+                if (observation == null) continue;
+                firstAvailable ??= observation;
+                if (IsAcceptable(observation)) return observation;
+            }
+
+            // Step 4: Walk the remaining stations sequentially until one is acceptable
+            foreach (var station in stations.Skip(parallelCount))
+            {
+                var observation = await GetStationObservationAsync(station, cancellationToken);
+                if (observation == null) continue;
+
+                firstAvailable ??= observation;
+                if (IsAcceptable(observation)) return observation;
+
+                _logger.LogDebug("NWS station {StationId} has stale or incomplete data, trying next station",
+                    observation.StationId);
+            }
+
+            // None were ideal; return the nearest available so callers can decide
+            return firstAvailable;
         }
         catch (Exception ex)
         {
@@ -114,12 +146,20 @@ public class NwsObservationService
     }
 
     /// <summary>
-    /// Gets the nearest station identifier from the observation stations URL.
+    /// Determines whether the observation is recent and contains core data.
+    /// </summary>
+    /// <param name="observation">The observation.</param>
+    /// <returns><c>true</c> if usable; otherwise, <c>false</c>.</returns>
+    private bool IsAcceptable(WeatherObservation observation) =>
+        ObservationQuality.IsAcceptable(observation, _timeProvider.GetUtcNow());
+
+    /// <summary>
+    /// Gets the nearest stations from the observation stations URL (ordered by distance).
     /// </summary>
     /// <param name="stationsUrl">The stations URL.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns></returns>
-    private async Task<NwsStationFeature?> GetNearestStationAsync(string stationsUrl, CancellationToken cancellationToken)
+    /// <returns>Up to <see cref="MaxStationsToTry"/> stations; empty when none found.</returns>
+    private async Task<List<NwsStationFeature>> GetNearbyStationsAsync(string stationsUrl, CancellationToken cancellationToken)
     {
         try
         {
@@ -135,20 +175,20 @@ public class NwsObservationService
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("NWS stations API returned {StatusCode}", response.StatusCode);
-                return null;
+                return [];
             }
 
             // Read the response content as a stream and deserialize it
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             var stationsResponse = await JsonSerializer.DeserializeAsync(stream, NwsJsonContext.Default.NwsStationsResponse, cancellationToken);
 
-            // Return the first station (they're ordered by distance)
-            return stationsResponse?.Features?.FirstOrDefault();
+            // Stations are ordered by distance
+            return stationsResponse?.Features?.Take(MaxStationsToTry).ToList() ?? [];
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching NWS stations");
-            return null;
+            return [];
         }
     }
 
@@ -230,7 +270,7 @@ public class NwsObservationService
             Timestamp = props.Timestamp,
 
             // Distance: NWS returns meters, convert to km
-            DistanceKm = stationProps.Distance?.Value / 1000.0 ?? 0,
+            DistanceKm = stationProps.Distance?.Value / 1000.0,
             TemperatureCelsius = ConvertToCelsius(props.Temperature),
             DewPointCelsius = ConvertToCelsius(props.Dewpoint),
             RelativeHumidity = props.RelativeHumidity?.Value,

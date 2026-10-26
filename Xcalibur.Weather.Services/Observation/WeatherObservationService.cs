@@ -1,23 +1,60 @@
+using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Xcalibur.Weather.Models.Implementation.Geocoding;
 using Xcalibur.Weather.Models.Implementation.Observations;
 
 namespace Xcalibur.Weather.Services.Observation;
 
 /// <summary>
-/// Orchestrates weather observation retrieval by automatically selecting
-/// the appropriate regional service based on coordinates
+/// Orchestrates weather observation retrieval by selecting the appropriate regional
+/// provider from the location (country first, coordinates as a fallback).
 /// </summary>
 public class WeatherObservationService
 {
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(5);
+    private const int MaxCacheEntries = 50;
+
+    // Regions whose services already fall back to METAR themselves
+    private static readonly WeatherRegion[] DefaultRegionsWithBuiltInFallback =
+    [
+        WeatherRegion.UnitedKingdom, WeatherRegion.Germany, WeatherRegion.France,
+        WeatherRegion.Japan, WeatherRegion.Australia
+    ];
+
     private readonly ILogger _logger;
-    private readonly NwsObservationService _nwsService;
-    private readonly EcccObservationService _ecccService;
-    private readonly MetOfficeObservationService _metOfficeService;
-    private readonly DwdObservationService _dwdService;
-    private readonly MeteoFranceObservationService _meteoFranceService;
-    private readonly JmaObservationService _jmaService;
-    private readonly BomObservationService _bomService;
-    private readonly MetarObservationService _metarService;
+    private readonly IReadOnlyDictionary<WeatherRegion, IObservationProvider> _regionalProviders;
+    private readonly IObservationProvider _fallbackProvider;
+    private readonly HashSet<WeatherRegion> _regionsWithBuiltInFallback;
+    private readonly TimeProvider _timeProvider;
+    private readonly ConcurrentDictionary<string, CacheEntry> _cache = new();
+
+    private sealed record CacheEntry(WeatherObservation Observation, DateTimeOffset Expires);
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="WeatherObservationService"/> class.
+    /// </summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="regionalProviders">The provider for each supported region.</param>
+    /// <param name="fallbackProvider">The global fallback provider (METAR).</param>
+    /// <param name="regionsWithBuiltInFallback">
+    /// Regions whose providers already fall back to the global provider, so the orchestrator
+    /// does not repeat that call. Defaults to UK, Germany, France, Japan and Australia.
+    /// </param>
+    /// <param name="timeProvider">Optional time provider (defaults to system time).</param>
+    public WeatherObservationService(
+        ILogger logger,
+        IReadOnlyDictionary<WeatherRegion, IObservationProvider> regionalProviders,
+        IObservationProvider fallbackProvider,
+        IReadOnlyCollection<WeatherRegion>? regionsWithBuiltInFallback = null,
+        TimeProvider? timeProvider = null)
+    {
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _regionalProviders = regionalProviders ?? throw new ArgumentNullException(nameof(regionalProviders));
+        _fallbackProvider = fallbackProvider ?? throw new ArgumentNullException(nameof(fallbackProvider));
+        _regionsWithBuiltInFallback = [.. regionsWithBuiltInFallback ?? DefaultRegionsWithBuiltInFallback];
+        _timeProvider = timeProvider ?? TimeProvider.System;
+    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WeatherObservationService"/> class.
@@ -31,72 +68,105 @@ public class WeatherObservationService
     /// <param name="jmaService">The jma service.</param>
     /// <param name="bomService">The bom service.</param>
     /// <param name="metarService">The metar service.</param>
-    public WeatherObservationService(
-        ILogger logger,
-        NwsObservationService nwsService,
-        EcccObservationService ecccService,
-        MetOfficeObservationService metOfficeService,
-        DwdObservationService dwdService,
-        MeteoFranceObservationService meteoFranceService,
-        JmaObservationService jmaService,
-        BomObservationService bomService,
-        MetarObservationService metarService) : base()
+    /// <param name="timeProvider">Optional time provider (defaults to system time).</param>
+    public WeatherObservationService(ILogger logger, NwsObservationService nwsService,
+        EcccObservationService ecccService, MetOfficeObservationService metOfficeService,
+        DwdObservationService dwdService, MeteoFranceObservationService meteoFranceService,
+        JmaObservationService jmaService, BomObservationService bomService, MetarObservationService metarService,
+        TimeProvider? timeProvider = null)
+        : this(logger, BuildProviders(nwsService, ecccService, metOfficeService, dwdService, meteoFranceService,
+            jmaService, bomService), metarService, null, timeProvider)
     {
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _nwsService = nwsService ?? throw new ArgumentNullException(nameof(nwsService));
-        _ecccService = ecccService ?? throw new ArgumentNullException(nameof(ecccService));
-        _metOfficeService = metOfficeService ?? throw new ArgumentNullException(nameof(metOfficeService));
-        _dwdService = dwdService ?? throw new ArgumentNullException(nameof(dwdService));
-        _meteoFranceService = meteoFranceService ?? throw new ArgumentNullException(nameof(meteoFranceService));
-        _jmaService = jmaService ?? throw new ArgumentNullException(nameof(jmaService));
-        _bomService = bomService ?? throw new ArgumentNullException(nameof(bomService));
-        _metarService = metarService ?? throw new ArgumentNullException(nameof(metarService));
     }
 
     /// <summary>
-    /// Gets the nearest weather observation for the given coordinates.
-    /// Automatically selects the appropriate regional service.
+    /// Gets the nearest weather observation for the given location.
+    /// The country is used to select the regional service; coordinates are used to find the station.
     /// </summary>
-    /// <param name="latitude">Latitude</param>
-    /// <param name="longitude">Longitude</param>
+    /// <param name="location">The full address location</param>
     /// <param name="cancellationToken">Cancellation token</param>
+    /// <param name="timeZoneId">Optional time zone id of the location used to localize the timestamp</param>
     /// <returns>Weather observation or null if not available</returns>
     public async Task<WeatherObservation?> GetObservationAsync(
-        double latitude, double longitude, CancellationToken cancellationToken = default)
+        AddressLocationModel location, CancellationToken cancellationToken = default, string? timeZoneId = null)
     {
-        var region = ObservationRegionResolver.DetermineRegion(latitude, longitude);
-        _logger.LogInformation("Fetching observation for ({Lat}, {Lon}) using region: {Region}", 
+        ArgumentNullException.ThrowIfNull(location);
+        if (!double.TryParse(location.Latitude, NumberStyles.Float, CultureInfo.InvariantCulture, out var latitude) ||
+            !double.TryParse(location.Longitude, NumberStyles.Float, CultureInfo.InvariantCulture, out var longitude))
+        {
+            _logger.LogWarning("Invalid location coordinates: {Lat}, {Lon}", location.Latitude, location.Longitude);
+            return null;
+        }
+
+        var region = ObservationRegionResolver.DetermineRegion(location, latitude, longitude);
+
+        // Serve a recent, good observation for (roughly) the same place without hitting upstream services
+        var cacheKey = string.Create(CultureInfo.InvariantCulture,
+            $"{region}|{Math.Round(latitude, 2)}|{Math.Round(longitude, 2)}|{timeZoneId}");
+        var now = _timeProvider.GetUtcNow();
+        if (_cache.TryGetValue(cacheKey, out var cached) && cached.Expires > now)
+        {
+            _logger.LogDebug("Using cached observation for {Key}", cacheKey);
+            return cached.Observation;
+        }
+
+        var observation = await GetObservationAsync(latitude, longitude, region, timeZoneId, cancellationToken);
+        if (ObservationQuality.IsAcceptable(observation, _timeProvider.GetUtcNow()))
+        {
+            StoreInCache(cacheKey, observation!);
+        }
+
+        return observation;
+    }
+
+    /// <summary>
+    /// Gets the observation for the given coordinates using an already-determined region.
+    /// </summary>
+    /// <param name="latitude">The latitude.</param>
+    /// <param name="longitude">The longitude.</param>
+    /// <param name="region">The region.</param>
+    /// <param name="timeZoneId">The time zone identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Weather observation or null if not available.</returns>
+    private async Task<WeatherObservation?> GetObservationAsync(
+        double latitude, double longitude, WeatherRegion region, string? timeZoneId, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Fetching observation for ({Lat}, {Lon}) using region: {Region}",
             latitude, longitude, region);
 
         try
         {
-            var observation = region switch
+            var provider = _regionalProviders.GetValueOrDefault(region, _fallbackProvider);
+            var observation = await provider.GetObservationAsync(latitude, longitude, cancellationToken);
+
+            // Regional services swallow their own errors; make sure caller cancellation is not hidden
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Normalise the timestamp to the location's local offset
+            if (observation != null) ApplyStationLocalTime(observation, timeZoneId);
+
+            // If the regional service failed or returned stale/incomplete/distant data, try the global METAR fallback.
+            // Regions with a built-in fallback have already done this.
+            if (NeedsGlobalFallback(region, observation))
             {
-                WeatherRegion.UnitedStates => await _nwsService.GetObservationAsync(latitude, longitude, cancellationToken),
-                WeatherRegion.Canada => await _ecccService.GetObservationAsync(latitude, longitude, cancellationToken),
-                WeatherRegion.UnitedKingdom => await _metOfficeService.GetObservationAsync(latitude, longitude, cancellationToken),
-                WeatherRegion.Germany => await _dwdService.GetObservationAsync(latitude, longitude, cancellationToken),
-                WeatherRegion.France => await _meteoFranceService.GetObservationAsync(latitude, longitude, cancellationToken),
-                WeatherRegion.Japan => await _jmaService.GetObservationAsync(latitude, longitude, cancellationToken),
-                WeatherRegion.Australia => await _bomService.GetObservationAsync(latitude, longitude, cancellationToken),
-                _ => await _metarService.GetObservationAsync(latitude, longitude, cancellationToken)
-            };
+                _logger.LogInformation("Regional service for {Region} returned {Result}, trying global METAR fallback",
+                    region, observation == null ? "no data" : "stale or incomplete data");
 
-            // Normalise the timestamp to the station's approximate local offset so that
-            // callers always receive a DateTimeOffset whose Offset reflects the station's
-            // native timezone rather than UTC+0.
-            if (observation != null) ApplyStationLocalTime(observation);
+                var fallback = await _fallbackProvider.GetObservationAsync(latitude, longitude, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
 
-            // If regional service fails, try global fallback
-            if (observation == null && region != WeatherRegion.GlobalFallback)
-            {
-                _logger.LogWarning("Regional service failed for {Region}, trying global METAR fallback", region);
-                observation = await _metarService.GetObservationAsync(latitude, longitude, cancellationToken);
+                if (fallback != null)
+                {
+                    // Preserve the original intended region in the observation
+                    fallback.Region = region;
+                    ApplyStationLocalTime(fallback, timeZoneId);
 
-                // Preserve the original intended region in the observation
-                observation?.Region = region;
-
-                if (observation != null) ApplyStationLocalTime(observation);
+                    // Prefer the fallback when the regional observation is missing, or when it is better
+                    if (observation == null || IsAcceptable(fallback) || IsNewer(fallback, observation))
+                    {
+                        observation = fallback;
+                    }
+                }
             }
 
             if (observation != null)
@@ -111,6 +181,10 @@ public class WeatherObservationService
 
             return observation;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error fetching observation for ({Lat}, {Lon})", latitude, longitude);
@@ -119,44 +193,89 @@ public class WeatherObservationService
     }
 
     /// <summary>
-    /// Converts the observation's UTC timestamp to the station's approximate local offset.
-    /// The UTC offset is derived from the station's longitude using the solar-time rule
-    /// (offset hours = round(longitude / 15)).  This gives the correct civil hour in all
-    /// but a handful of politically irregular timezone zones and requires no external
-    /// timezone database.
+    /// Builds the regional provider map from the concrete services.
     /// </summary>
-    private static void ApplyStationLocalTime(WeatherObservation observation)
-    {
-        if (observation.Timestamp is not { } ts) return;
-
-        // Derive the whole-hour UTC offset from the station's longitude.
-        // longitude / 15 maps each 15° band to one hour; rounding handles half-zones.
-        var offsetHours = (int)Math.Round(observation.Longitude / 15.0);
-        offsetHours = Math.Clamp(offsetHours, -12, 14);
-        var offset = TimeSpan.FromHours(offsetHours);
-
-        // Convert to the target offset only when the stored value is not already expressed
-        // with that offset (avoids double-conversion if a service already set it correctly).
-        if (ts.Offset != offset)
+    private static Dictionary<WeatherRegion, IObservationProvider> BuildProviders(
+        NwsObservationService nwsService, EcccObservationService ecccService,
+        MetOfficeObservationService metOfficeService, DwdObservationService dwdService,
+        MeteoFranceObservationService meteoFranceService, JmaObservationService jmaService,
+        BomObservationService bomService) =>
+        new()
         {
-            observation.Timestamp = ts.ToOffset(offset);
+            [WeatherRegion.UnitedStates] = nwsService ?? throw new ArgumentNullException(nameof(nwsService)),
+            [WeatherRegion.Canada] = ecccService ?? throw new ArgumentNullException(nameof(ecccService)),
+            [WeatherRegion.UnitedKingdom] = metOfficeService ?? throw new ArgumentNullException(nameof(metOfficeService)),
+            [WeatherRegion.Germany] = dwdService ?? throw new ArgumentNullException(nameof(dwdService)),
+            [WeatherRegion.France] = meteoFranceService ?? throw new ArgumentNullException(nameof(meteoFranceService)),
+            [WeatherRegion.Japan] = jmaService ?? throw new ArgumentNullException(nameof(jmaService)),
+            [WeatherRegion.Australia] = bomService ?? throw new ArgumentNullException(nameof(bomService))
+        };
+
+    /// <summary>
+    /// Adds an observation to the cache, pruning expired entries when it grows too large.
+    /// </summary>
+    private void StoreInCache(string key, WeatherObservation observation)
+    {
+        var now = _timeProvider.GetUtcNow();
+        if (_cache.Count >= MaxCacheEntries)
+        {
+            foreach (var (k, v) in _cache)
+            {
+                if (v.Expires <= now) _cache.TryRemove(k, out _);
+            }
         }
+
+        _cache[key] = new CacheEntry(observation, now + CacheDuration);
     }
 
     /// <summary>
-    /// Gets observations from multiple nearby stations (if available)
+    /// Determines whether the global METAR fallback should be attempted.
     /// </summary>
-    /// <param name="latitude">Latitude</param>
-    /// <param name="longitude">Longitude</param>
-    /// <param name="maxResults">Maximum number of results</param>
-    /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>List of weather observations</returns>
-    public async Task<List<WeatherObservation>> GetMultipleObservationsAsync(
-        double latitude, double longitude, int maxResults = 5, CancellationToken cancellationToken = default)
+    private bool NeedsGlobalFallback(WeatherRegion region, WeatherObservation? observation) =>
+        region != WeatherRegion.GlobalFallback &&
+        !_regionsWithBuiltInFallback.Contains(region) &&
+        !IsAcceptable(observation);
+
+    /// <summary>
+    /// Determines whether an observation is recent, complete and from a nearby station.
+    /// </summary>
+    private bool IsAcceptable(WeatherObservation? observation) =>
+        ObservationQuality.IsAcceptable(observation, _timeProvider.GetUtcNow());
+
+    /// <summary>
+    /// Determines whether the candidate has a newer timestamp than the current observation.
+    /// </summary>
+    private static bool IsNewer(WeatherObservation candidate, WeatherObservation current) =>
+        candidate.Timestamp is { } c && (current.Timestamp is not { } t || c > t);
+
+    /// <summary>
+    /// Converts the observation's UTC timestamp to the location's local offset.
+    /// When a time zone id is supplied (and valid) its real offset (including DST) is used;
+    /// otherwise the offset is approximated from the station's longitude using the
+    /// solar-time rule (offset hours = round(longitude / 15)).
+    /// </summary>
+    private static void ApplyStationLocalTime(WeatherObservation observation, string? timeZoneId = null)
     {
-        // For now, just return the single nearest observation
-        // Future enhancement: modify individual services to return multiple stations
-        var observation = await GetObservationAsync(latitude, longitude, cancellationToken);
-        return observation != null ? [observation] : [];
+        if (observation.Timestamp is not { } ts) return;
+
+        TimeSpan? offset = null;
+        if (!string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            try { offset = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId).GetUtcOffset(ts); }
+            catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { }
+        }
+
+        if (offset is null)
+        {
+            // longitude / 15 maps each 15 degree band to one hour; rounding handles half-zones.
+            var offsetHours = (int)Math.Round(observation.Longitude / 15.0);
+            offset = TimeSpan.FromHours(Math.Clamp(offsetHours, -12, 14));
+        }
+
+        // Convert only when the stored value is not already expressed with that offset
+        if (ts.Offset != offset.Value)
+        {
+            observation.Timestamp = ts.ToOffset(offset.Value);
+        }
     }
 }

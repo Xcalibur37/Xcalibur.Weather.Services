@@ -16,8 +16,9 @@ namespace Xcalibur.Weather.Services
         private readonly ILogger<IpGeoService> _logger;
 
         // Use source-generated context for AOT and trimming safety
-        private const string TestUrl = "https://api.ipgeolocation.io/v2/astronomy?apiKey={0}";
-        private const string AstronomyUrl = "https://api.ipgeolocation.io/v2/astronomy?apiKey={0}&lat={1}&long={2}";
+        private const string BaseUrl = "https://api.ipgeolocation.io/v2/astronomy";
+        private const string TestUrl = BaseUrl + "?apiKey={0}";
+        private const string AstronomyUrl = BaseUrl + "?apiKey={0}&lat={1}&long={2}";
 
         /// <summary>
         /// Initializes a new instance of the <see cref="IpGeoService" /> class.

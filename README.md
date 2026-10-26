@@ -21,8 +21,8 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 
 ## Latest Updates
 
-- **Package version**: `1.1.6`
-- **Models package dependency**: `1.1.5`
+- **Package version**: `1.1.8`
+- **Models package dependency**: `1.1.6`
 - **Target framework**: .NET 10.0
 - **Latest release**: Expanded `WeatherAlertService` test suite with deserialization, guard-clause, and constructor null-check tests for all seven alert providers; total test count raised to 158
 - Migrated WeatherAlertService to current Meteoalarm, Environment Canada GeoMet, and BOM v1 alert APIs; refreshed alert models, examples, and regression coverage
@@ -92,10 +92,10 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 ## 🔧 Technology
 
 - **Target Framework**: .NET 10.0
-- **Current Package Version**: 1.1.6
+- **Current Package Version**: 1.1.8
 - **Dependencies**:
-  - Microsoft.Extensions.Hosting (v10.0.11) - For logging and dependency injection abstractions
-  - Xcalibur.Weather.Models (v1.1.5) - Shared models and DTOs
+  - Microsoft.Extensions.Hosting (v10.0.14) - For logging and dependency injection abstractions
+  - Xcalibur.Weather.Models (v1.1.6) - Shared models and DTOs
 - **Features**:
   - Implicit usings enabled
   - Nullable reference types enabled
@@ -138,7 +138,7 @@ Install-Package Xcalibur.Weather.Services
 Or add to your project file:
 
 ```xml
-<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.5" />
+<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.8" />
 ```
 
 ## 🌦️ Services
@@ -722,8 +722,8 @@ if (locations != null)
 ## 📚 Dependencies
 
 - **.NET 10.0**: Target framework
-- **Microsoft.Extensions.Hosting** (v10.0.11): For hosting, logging, and dependency injection abstractions
-- **Xcalibur.Weather.Models** (v1.1.5): Shared models and DTOs for weather data
+- **Microsoft.Extensions.Hosting** (v10.0.14): For hosting, logging, and dependency injection abstractions
+- **Xcalibur.Weather.Models** (v1.1.6)
 
 ## 🧪 Testing
 
@@ -940,7 +940,13 @@ set ATMOSPORE_API_KEY=your_key_here
 
 ## 📜 Version History
 
-### v1.1.6 (Current)
+### v1.1.8 (Current)
+- Improved service reliability for weather lookups and alerts: failed requests are logged and return `null` instead of throwing, and `WeatherObservationService` falls back to global METAR when a regional provider returns no data
+- Observation lookups now accept an `AddressLocationModel` and resolve the region from the location's country, falling back to coordinates when no country is available
+- Hardened DWD alert handling: tolerates JSONP-wrapped `warnings.json` responses and can filter warnings (including advance information) by federal state
+- Added `IObservationProvider` and observation quality metadata to standardize regional observation providers
+
+### v1.1.6
 - Added deserialization tests for all seven alert providers (NWS, GDACS, EMSC, DWD, Meteoalarm, Environment Canada, BOM)
 - Added guard-clause test: unknown Meteoalarm country returns `null` immediately without making an HTTP request
 - Added `[Theory]` test covering null, empty, and whitespace latitude/longitude for `GetNwsAlertsAsync`

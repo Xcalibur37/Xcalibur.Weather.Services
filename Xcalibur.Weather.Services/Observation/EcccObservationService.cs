@@ -9,7 +9,7 @@ namespace Xcalibur.Weather.Services.Observation;
 /// Service to fetch weather observations from ECCC (Environment and Climate Change Canada)
 /// Uses GeoMet API for SWOB (Surface Weather Observations)
 /// </summary>
-public class EcccObservationService
+public class EcccObservationService : IObservationProvider
 {
     private readonly HttpClient _http;
     private readonly ILogger _logger;

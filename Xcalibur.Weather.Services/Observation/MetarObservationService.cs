@@ -11,7 +11,7 @@ namespace Xcalibur.Weather.Services.Observation;
 /// Uses NOAA Aviation Weather Center API v2 (free, no key required)
 /// The API returns a flat JSON array of observation objects.
 /// </summary>
-public class MetarObservationService
+public class MetarObservationService : IObservationProvider
 {
     private readonly HttpClient _http;
     private readonly ILogger _logger;

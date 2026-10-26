@@ -119,9 +119,12 @@ namespace Xcalibur.Weather.Services
         /// </summary>
         /// <param name="countryName">The country name (e.g., "Austria", "United Kingdom"). Must match a known Meteoalarm feed.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>Meteoalarm response or null if the country is not supported or an error occurs.</returns>
+        /// <param name="areaNames">The area names.</param>
+        /// <returns>
+        /// Meteoalarm response or null if the country is not supported or an error occurs.
+        /// </returns>
         public async Task<MeteoalarmAlertsResponse?> GetMeteoalarmAlertsAsync(
-            string countryName, CancellationToken cancellationToken = default)
+            string countryName, CancellationToken cancellationToken = default, IReadOnlyCollection<string>? areaNames = null)
         {
             try
             {
@@ -148,8 +151,15 @@ namespace Xcalibur.Weather.Services
 
                 // Deserialize the response stream into the Meteoalarm alerts response model
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return await JsonSerializer.DeserializeAsync(stream,
+                var meteoalarm = await JsonSerializer.DeserializeAsync(stream,
                     WeatherAlertJsonContext.Default.MeteoalarmAlertsResponse, cancellationToken);
+
+                // The feed covers the whole country; keep only warnings whose areas match the location names
+                if (meteoalarm?.Warnings is not null && areaNames is { Count: > 0 })
+                {
+                    meteoalarm.Warnings = FilterMeteoalarmByArea(meteoalarm.Warnings, areaNames);
+                }
+                return meteoalarm;
             }
             catch (HttpRequestException ex)
             {
@@ -300,19 +310,33 @@ namespace Xcalibur.Weather.Services
 
         /// <summary>
         /// Gets all current weather alerts from Environment Canada via the GeoMet WFS Current-Alerts layer.
-        /// Returns a GeoJSON FeatureCollection; filter by <see cref="Xcalibur.Weather.Models.Services.WeatherAlert.EnvironmentCanada.EnvironmentCanadaAlertPropertiesResponse.ProvinceCode"/> client-side if required.
+        /// Returns a GeoJSON FeatureCollection; filter by <see cref="Xcalibur.Weather.Models.Services.WeatherAlert.EnvironmentCanada.EnvironmentCanadaAlertPropertiesResponse.ProvinceCode" /> client-side if required.
         /// </summary>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>Environment Canada response or null on error.</returns>
+        /// <param name="latitude">The latitude.</param>
+        /// <param name="longitude">The longitude.</param>
+        /// <returns>
+        /// Environment Canada response or null on error.
+        /// </returns>
         public async Task<EnvironmentCanadaAlertsResponse?> GetEnvironmentCanadaAlertsAsync(
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default, string? latitude = null, string? longitude = null)
         {
             try
             {
                 _logger.LogDebug("Fetching Environment Canada alerts from GeoMet Current-Alerts layer");
 
+                // Restrict to alert polygons intersecting the location (EPSG:4326 axis order is lat,lon for WFS 2.0).
+                var url = EnvironmentCanadaUrl;
+                if (double.TryParse(latitude, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lat) &&
+                    double.TryParse(longitude, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lon))
+                {
+                    const double delta = 0.001;
+                    var inv = System.Globalization.CultureInfo.InvariantCulture;
+                    url += string.Create(inv, $"&bbox={lat - delta},{lon - delta},{lat + delta},{lon + delta},urn:ogc:def:crs:EPSG::4326");
+                }
+
                 // Create and send the HTTP request
-                using var request = ServiceHelper.CreateRequest(EnvironmentCanadaUrl);
+                using var request = ServiceHelper.CreateRequest(url);
                 using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
                 // Check if the response was successful
@@ -351,12 +375,15 @@ namespace Xcalibur.Weather.Services
 
         /// <summary>
         /// Gets all current weather alerts from the Australian Bureau of Meteorology (BOM) v1 warnings API.
-        /// Returns all national warnings; filter by <see cref="Xcalibur.Weather.Models.Services.WeatherAlert.Bom.BomWarningResponse.State"/> client-side if required.
+        /// Returns all national warnings; filter by <see cref="Xcalibur.Weather.Models.Services.WeatherAlert.Bom.BomWarningResponse.State" /> client-side if required.
         /// </summary>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>BOM alerts response or null on error.</returns>
+        /// <param name="stateCode">The state code.</param>
+        /// <returns>
+        /// BOM alerts response or null on error.
+        /// </returns>
         public async Task<BomAlertsResponse?> GetBomAlertsAsync(
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default, string? stateCode = null)
         {
             try
             {
@@ -375,8 +402,18 @@ namespace Xcalibur.Weather.Services
 
                 // Deserialize the response stream into the BOM alerts response model
                 await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return await JsonSerializer.DeserializeAsync(stream,
+                var result = await JsonSerializer.DeserializeAsync(stream,
                     WeatherAlertJsonContext.Default.BomAlertsResponse, cancellationToken);
+
+                // The API returns all national warnings; keep only the requested state/territory
+                if (result is not null && !string.IsNullOrWhiteSpace(stateCode))
+                {
+                    var state = stateCode.Trim();
+                    result.Data = result.Data
+                        .Where(w => string.Equals(w.State?.Trim(), state, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                }
+                return result;
             }
             catch (HttpRequestException ex)
             {
@@ -472,12 +509,15 @@ namespace Xcalibur.Weather.Services
         /// <param name="latitude">The latitude.</param>
         /// <param name="longitude">The longitude.</param>
         /// <param name="cancellationToken">The cancellation token.</param>
-        /// <returns>DWD response or null if request fails.</returns>
+        /// <param name="stateShort">The state short.</param>
+        /// <returns>
+        /// DWD response or null if request fails.
+        /// </returns>
         /// <remarks>
         /// Note: DWD API returns all warnings for Germany. Filtering by location should be done client-side using the provided coordinates.
         /// </remarks>
         public async Task<DwdAlertsResponse?> GetDwdAlertsAsync(
-            string latitude, string longitude, CancellationToken cancellationToken = default)
+            string latitude, string longitude, CancellationToken cancellationToken = default, string? stateShort = null)
         {
             _logger.LogDebug("Fetching DWD weather warnings for ({Latitude}, {Longitude})",
                 latitude, longitude);
@@ -490,7 +530,19 @@ namespace Xcalibur.Weather.Services
 
                 // Deserialize the response content into the DWD alerts response model
                 var json = await response.Content.ReadAsStringAsync(cancellationToken);
-                return JsonSerializer.Deserialize(json, WeatherAlertJsonContext.Default.DwdAlertsResponse);
+
+                // warnings.json may be wrapped as JSONP (warnWetter.loadWarnings({...});) - strip to the JSON object
+                var start = json.IndexOf('{');
+                var end = json.LastIndexOf('}');
+                if (start > 0 && end > start) json = json[start..(end + 1)];
+
+                var result = JsonSerializer.Deserialize(json, WeatherAlertJsonContext.Default.DwdAlertsResponse);
+
+                // Keep only warnings for the requested federal state
+                if (result is null || string.IsNullOrWhiteSpace(stateShort)) return result;
+                result.Warnings = FilterDwdByState(result.Warnings, stateShort);
+                result.VorabInformation = FilterDwdByState(result.VorabInformation, stateShort);
+                return result;
             }
             catch (Exception ex)
             {
@@ -498,6 +550,74 @@ namespace Xcalibur.Weather.Services
                     latitude, longitude);
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Filters a DWD warnings dictionary to the given federal state short code (e.g., "BY").
+        /// </summary>
+        /// <param name="source">The source.</param>
+        /// <param name="stateShort">The state short.</param>
+        /// <returns></returns>
+        private static Dictionary<string, List<DwdWarningResponse>>? FilterDwdByState(
+            Dictionary<string, List<DwdWarningResponse>>? source, string stateShort)
+        {
+            if (source is null) return null;
+
+            var state = stateShort.Trim();
+            var filtered = new Dictionary<string, List<DwdWarningResponse>>();
+            foreach (var (cell, warnings) in source)
+            {
+                var matches = warnings
+                    .Where(w => string.Equals(w.StateShort?.Trim(), state, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                if (matches.Count > 0) filtered[cell] = matches;
+            }
+            return filtered;
+        }
+
+        /// <summary>
+        /// Filters Meteoalarm warnings to those with an area description matching any of the given location names.
+        /// Matching is case- and diacritic-insensitive and uses "contains" in either direction.
+        /// </summary>
+        /// <param name="warnings">The warnings.</param>
+        /// <param name="areaNames">The area names.</param>
+        /// <returns></returns>
+        private static List<MeteoalarmAlertResponse> FilterMeteoalarmByArea(
+            List<MeteoalarmAlertResponse> warnings, IReadOnlyCollection<string> areaNames)
+        {
+            var names = areaNames
+                .Select(NormalizeAreaName)
+                .Where(n => n.Length > 0)
+                .Distinct()
+                .ToList();
+            if (names.Count == 0) return warnings;
+
+            return warnings
+                .Where(w => w.Alert?.Info?.Any(info => info.Area?.Any(area =>
+                {
+                    var desc = NormalizeAreaName(area.AreaDesc);
+                    return desc.Length > 0 && names.Any(n => desc.Contains(n) || n.Contains(desc));
+                }) == true) == true)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Normalizes a place name for comparison (lower-case, no diacritics, trimmed).
+        /// </summary>
+        private static string NormalizeAreaName(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+
+            var decomposed = value.Trim().Normalize(System.Text.NormalizationForm.FormD);
+            var sb = new System.Text.StringBuilder(decomposed.Length);
+            foreach (var c in decomposed)
+            {
+                if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+                {
+                    sb.Append(char.ToLowerInvariant(c));
+                }
+            }
+            return sb.ToString();
         }
 
         #endregion

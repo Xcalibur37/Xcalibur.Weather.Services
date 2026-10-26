@@ -1,3 +1,4 @@
+using Xcalibur.Weather.Models.Implementation.Geocoding;
 using Xcalibur.Weather.Models.Implementation.Observations;
 
 namespace Xcalibur.Weather.Services.Observation;
@@ -8,12 +9,39 @@ namespace Xcalibur.Weather.Services.Observation;
 public static class ObservationRegionResolver
 {
     /// <summary>
+    /// Determines the weather region for the given location.
+    /// The country (when known) is authoritative; coordinates are only used when it is missing
+    /// or unrecognized-but-empty.
+    /// </summary>
+    /// <param name="location">The full address location</param>
+    /// <param name="latitude">Latitude</param>
+    /// <param name="longitude">Longitude</param>
+    /// <returns>Weather region</returns>
+    public static WeatherRegion DetermineRegion(AddressLocationModel? location, double latitude, double longitude)
+    {
+        var country = location?.Country?.Trim();
+        if (string.IsNullOrEmpty(country)) return DetermineRegion(latitude, longitude);
+
+        return country.ToUpperInvariant() switch
+        {
+            "US" or "USA" or "UNITED STATES" or "UNITED STATES OF AMERICA" or "PR" or "PUERTO RICO" or "GU" or "GUAM"
+                or "VI" or "US VIRGIN ISLANDS" or "MP" or "NORTHERN MARIANA ISLANDS" => WeatherRegion.UnitedStates,
+            "CA" or "CAN" or "CANADA" => WeatherRegion.Canada,
+            "GB" or "UK" or "GBR" or "UNITED KINGDOM" or "GREAT BRITAIN" => WeatherRegion.UnitedKingdom,
+            "DE" or "DEU" or "GERMANY" or "DEUTSCHLAND" => WeatherRegion.Germany,
+            "FR" or "FRA" or "FRANCE" => WeatherRegion.France,
+            "JP" or "JPN" or "JAPAN" or "\u65E5\u672C" => WeatherRegion.Japan,
+            "AU" or "AUS" or "AUSTRALIA" => WeatherRegion.Australia,
+            _ => WeatherRegion.GlobalFallback
+        };
+    }
+    /// <summary>
     /// Determines the weather region for the given coordinates
     /// </summary>
     /// <param name="latitude">Latitude</param>
     /// <param name="longitude">Longitude</param>
     /// <returns>Weather region</returns>
-    public static WeatherRegion DetermineRegion(double latitude, double longitude)
+    private static WeatherRegion DetermineRegion(double latitude, double longitude)
     {
         // United States (including Alaska, Hawaii, Puerto Rico, US territories)
         if (IsUnitedStates(latitude, longitude))

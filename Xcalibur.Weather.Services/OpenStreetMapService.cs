@@ -15,10 +15,12 @@ namespace Xcalibur.Weather.Services
         private readonly HttpClient _http;
         private readonly ILogger _logger;
 
+        private const string BaseUrl = "https://nominatim.openstreetmap.org/search?format=json&addressdetails=1";
+
         private const string OpenStreetMapUrl =
-            "https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&accept-language={0}&q={1}";
+            $"{BaseUrl}&accept-language={{0}}&q={{1}}";
         private const string OpenStreetMapWithCountryUrl =
-            "https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&accept-language={0}&q={1}&countrycodes={2}";
+            $"{BaseUrl}&accept-language={{0}}&q={{1}}&countrycodes={{2}}";
         
         /// <summary>
         /// Initializes a new instance of the <see cref="OpenStreetMapService" /> class.

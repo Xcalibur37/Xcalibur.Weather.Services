@@ -9,7 +9,7 @@ namespace Xcalibur.Weather.Services.Observation;
 /// Uses DWD Open Data POI (Point of Interest) observations
 /// Data source: https://opendata.dwd.de/weather/weather_reports/poi/
 /// </summary>
-public class DwdObservationService
+public class DwdObservationService : IObservationProvider
 {
     private readonly HttpClient _http;
     private readonly ILogger _logger;

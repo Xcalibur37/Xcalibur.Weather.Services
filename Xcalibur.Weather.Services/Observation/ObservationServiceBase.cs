@@ -7,7 +7,7 @@ namespace Xcalibur.Weather.Services.Observation;
 /// Abstract base class for regional observation services.
 /// Provides common functionality including METAR fallback and region assignment.
 /// </summary>
-public abstract class ObservationServiceBase
+public abstract class ObservationServiceBase : IObservationProvider
 {
     /// <summary>
     /// HTTP client for making API requests

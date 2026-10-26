@@ -622,14 +622,14 @@ namespace Xcalibur.Weather.Services.Tests
         public async Task GetDwdAlertsAsync_DeserializesResponse_WhenHttpOk()
         {
             // Arrange – DWD returns all German warnings as nested dictionaries:
-            // outer key = region code, inner key = warning ID, value = DwdWarningResponse
+            // outer key = region code, value = list of DwdWarningResponse
             var json =
                 """
                 {
                   "time": 1736934000000,
                   "warnings": {
-                    "105315000": {
-                      "warn-001": {
+                    "105315000": [
+                      {
                         "start": 1736931600000,
                         "end": 1736953200000,
                         "event": "FROST",
@@ -641,7 +641,7 @@ namespace Xcalibur.Weather.Services.Tests
                         "stateShort": "BY",
                         "regionName": "München"
                       }
-                    }
+                    ]
                   }
                 }
                 """;
@@ -662,8 +662,8 @@ namespace Xcalibur.Weather.Services.Tests
             result.Should().NotBeNull();
             result!.Warnings.Should().ContainKey("105315000");
             var regionWarnings = result.Warnings!["105315000"];
-            regionWarnings.Should().ContainKey("warn-001");
-            var warning = regionWarnings["warn-001"];
+            regionWarnings.Should().ContainSingle();
+            var warning = regionWarnings.Single();
             warning.Event.Should().Be("FROST");
             warning.Level.Should().Be(1);
             warning.StateShort.Should().Be("BY");
