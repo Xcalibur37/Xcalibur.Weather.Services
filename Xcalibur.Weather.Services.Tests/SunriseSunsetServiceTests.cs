@@ -3,6 +3,7 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xcalibur.Weather.Models.Testing;
+using Xcalibur.Weather.Services.Astronomy;
 
 namespace Xcalibur.Weather.Services.Tests
 {
@@ -40,7 +41,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new SunriseSunsetService(http, NullLogger<SunriseSunsetService>.Instance);
 
             // Act
-            var result = await service.GetSunriseSunsetAsync("12.34", "56.78", CancellationToken.None);
+            var result = await service.GetAsync("12.34", "56.78", CancellationToken.None);
 
             // Assert
             result.Should().NotBeNull();
@@ -66,7 +67,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new SunriseSunsetService(http, NullLogger<SunriseSunsetService>.Instance);
 
             // Act
-            var result = await service.GetSunriseSunsetAsync("12.34", "56.78", CancellationToken.None);
+            var result = await service.GetAsync("12.34", "56.78", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -87,7 +88,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new SunriseSunsetService(http, NullLogger<SunriseSunsetService>.Instance);
 
             // Act
-            var result = await service.GetSunriseSunsetAsync("12.34", "56.78", CancellationToken.None);
+            var result = await service.GetAsync("12.34", "56.78", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();

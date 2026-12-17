@@ -3,6 +3,7 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xcalibur.Weather.Models.Testing;
+using Xcalibur.Weather.Services.Location;
 
 namespace Xcalibur.Weather.Services.Tests
 {
@@ -44,7 +45,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("query", "en-US", "us", CancellationToken.None);
+            var result = await service.GetAsync("query", "en-US", "us", CancellationToken.None);
 
             // Assert
             result.Should().NotBeNull();
@@ -71,7 +72,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("query", "en-US", "us", CancellationToken.None);
+            var result = await service.GetAsync("query", "en-US", "us", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -92,7 +93,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("query", "en-US", "us", CancellationToken.None);
+            var result = await service.GetAsync("query", "en-US", "us", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();

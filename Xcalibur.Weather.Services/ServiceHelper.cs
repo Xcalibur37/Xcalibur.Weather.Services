@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-
-namespace Xcalibur.Weather.Services
+﻿namespace Xcalibur.Weather.Services
 {
     /// <summary>
     /// Provides helper methods for creating HTTP requests for weather alert APIs.

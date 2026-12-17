@@ -3,6 +3,10 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xcalibur.Weather.Models.Testing;
+using Xcalibur.Weather.Services.Astronomy;
+using Xcalibur.Weather.Services.Location;
+using Xcalibur.Weather.Services.Pollen;
+using Xcalibur.Weather.Services.Weather;
 
 namespace Xcalibur.Weather.Services.Tests
 {
@@ -23,14 +27,14 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "DUMMY_KEY", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            var result = await service.GetPollenForecastAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
+            var result = await service.GetAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
         }
 
         [Fact]
-        public async Task AtmosporeService_TestApiKey_ReturnsFalse_OnException()
+        public async Task AtmosporeService_TestApi_ReturnsFalse_OnException()
         {
             // Arrange
             var handler = new ThrowingHandler(new HttpRequestException("Network error"));
@@ -39,7 +43,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "DUMMY_KEY", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            var result = await service.TestApiKey(CancellationToken.None);
+            var result = await service.TestApi(CancellationToken.None);
 
             // Assert
             result.Should().BeFalse();
@@ -59,14 +63,14 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new GeocodioService(http, "DUMMY_TOKEN", NullLogger<GeocodioService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("test query", "us", CancellationToken.None);
+            var result = await service.GetAsync("test query", "us", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
         }
 
         [Fact]
-        public async Task GeocodioService_TestApiKey_ReturnsFalse_OnException()
+        public async Task GeocodioService_TestApi_ReturnsFalse_OnException()
         {
             // Arrange
             var handler = new ThrowingHandler(new HttpRequestException("Network error"));
@@ -75,7 +79,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new GeocodioService(http, "DUMMY_TOKEN", NullLogger<GeocodioService>.Instance);
 
             // Act
-            var result = await service.TestApiKey(CancellationToken.None);
+            var result = await service.TestApi(CancellationToken.None);
 
             // Assert
             result.Should().BeFalse();
@@ -95,14 +99,14 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new IpGeoService(http, "DUMMY_TOKEN", NullLogger<IpGeoService>.Instance);
 
             // Act
-            var result = await service.GetSunMoonDataAsync("39.43", "-77.80", CancellationToken.None);
+            var result = await service.GetAsync("39.43", "-77.80", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
         }
 
         [Fact]
-        public async Task IpGeoService_TestApiKey_ReturnsFalse_OnException()
+        public async Task IpGeoService_TestApi_ReturnsFalse_OnException()
         {
             // Arrange
             var handler = new ThrowingHandler(new HttpRequestException("Network error"));
@@ -111,7 +115,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new IpGeoService(http, "DUMMY_TOKEN", NullLogger<IpGeoService>.Instance);
 
             // Act
-            var result = await service.TestApiKey(CancellationToken.None);
+            var result = await service.TestApi(CancellationToken.None);
 
             // Assert
             result.Should().BeFalse();
@@ -215,7 +219,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("test query", "en-US", "us", CancellationToken.None);
+            var result = await service.GetAsync("test query", "en-US", "us", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -235,7 +239,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new SunriseSunsetService(http, NullLogger<SunriseSunsetService>.Instance);
 
             // Act
-            var result = await service.GetSunriseSunsetAsync("39.43", "-77.80", CancellationToken.None);
+            var result = await service.GetAsync("39.43", "-77.80", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();

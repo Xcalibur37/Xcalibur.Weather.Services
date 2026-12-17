@@ -3,6 +3,7 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xcalibur.Weather.Models.Testing;
+using Xcalibur.Weather.Services.Pollen;
 
 namespace Xcalibur.Weather.Services.Tests
 {
@@ -33,7 +34,7 @@ namespace Xcalibur.Weather.Services.Tests
         }
 
         [Fact]
-        public async Task TestApiKey_ReturnsTrue_WhenHttpOk()
+        public async Task TestApi_ReturnsTrue_WhenHttpOk()
         {
             // Arrange
             var response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -46,14 +47,14 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "DUMMY_KEY", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            var result = await service.TestApiKey(CancellationToken.None);
+            var result = await service.TestApi(CancellationToken.None);
 
             // Assert
             result.Should().BeTrue();
         }
 
         [Fact]
-        public async Task TestApiKey_ReturnsFalse_WhenUnauthorized()
+        public async Task TestApi_ReturnsFalse_WhenUnauthorized()
         {
             // Arrange
             var response = new HttpResponseMessage(HttpStatusCode.Unauthorized);
@@ -62,14 +63,14 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "BAD_KEY", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            var result = await service.TestApiKey(CancellationToken.None);
+            var result = await service.TestApi(CancellationToken.None);
 
             // Assert
             result.Should().BeFalse();
         }
 
         [Fact]
-        public async Task TestApiKey_ReturnsFalse_WhenForbidden()
+        public async Task TestApi_ReturnsFalse_WhenForbidden()
         {
             // Arrange
             var response = new HttpResponseMessage(HttpStatusCode.Forbidden);
@@ -78,7 +79,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "BAD_KEY", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            var result = await service.TestApiKey(CancellationToken.None);
+            var result = await service.TestApi(CancellationToken.None);
 
             // Assert
             result.Should().BeFalse();
@@ -132,7 +133,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "DUMMY_KEY", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            var result = await service.GetPollenForecastAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
+            var result = await service.GetAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
 
             // Assert
             result.Should().NotBeNull();
@@ -165,7 +166,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "DUMMY_KEY", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            await service.GetPollenForecastAsync("39.4300996", "-77.804161", "2026-05-27", 3, CancellationToken.None);
+            await service.GetAsync("39.4300996", "-77.804161", "2026-05-27", 3, CancellationToken.None);
 
             // Assert
             handler.Request.Should().NotBeNull();
@@ -189,7 +190,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "DUMMY_KEY", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            await service.GetPollenForecastAsync("39.43", "-77.80", null, 1, CancellationToken.None);
+            await service.GetAsync("39.43", "-77.80", null, 1, CancellationToken.None);
 
             // Assert
             handler.Request.Should().NotBeNull();
@@ -212,7 +213,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "TEST_API_KEY_123", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            await service.GetPollenForecastAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
+            await service.GetAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
 
             // Assert
             handler.Request.Should().NotBeNull();
@@ -231,7 +232,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "DUMMY_KEY", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            var result = await service.GetPollenForecastAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
+            var result = await service.GetAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -251,7 +252,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new AtmosporeService(http, "DUMMY_KEY", NullLogger<AtmosporeService>.Instance);
 
             // Act
-            var result = await service.GetPollenForecastAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
+            var result = await service.GetAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
 
             // Assert
             result.Should().BeNull();

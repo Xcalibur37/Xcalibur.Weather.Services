@@ -4,6 +4,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xcalibur.Weather.Models.Testing;
+using Xcalibur.Weather.Services.Weather;
 
 namespace Xcalibur.Weather.Services.Tests
 {
@@ -434,45 +435,6 @@ namespace Xcalibur.Weather.Services.Tests
         }
 
         [Fact]
-        public async Task GetYesterdayHourlyForecastAsync_DeserializesHourly_WhenHttpOk()
-        {
-            // Arrange - hourly payload for yesterday endpoint
-            var now = DateTime.Now.ToString("yyyy-MM-ddTHH:00");
-            var later = DateTime.Now.AddHours(1).ToString("yyyy-MM-ddTHH:00");
-
-            var yesterdayObj = new
-            {
-                hourly = new
-                {
-                    time = new[] { now, later },
-                    temperature_2m = new[] { 8.0, 9.0 },
-                    relative_humidity_2m = new[] { 70.0, 71.0 },
-                    pressure_msl = new[] { 1010.0, 1009.5 }
-                }
-            };
-
-            var json = JsonSerializer.Serialize(yesterdayObj);
-
-            var response = new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json")
-            };
-
-            using var http = new HttpClient(new DelegatingHandlerStub(response));
-            http.Timeout = TimeSpan.FromSeconds(30);
-            var service = new OpenMeteoService(http, NullLogger<OpenMeteoService>.Instance);
-
-            // Act
-            var result = await service.GetYesterdayHourlyForecastAsync("12.34", "56.78", "2023-01-01", CancellationToken.None);
-
-            // Assert
-            result.Should().NotBeNull();
-            result.Hourly.Should().NotBeNull();
-            result.Hourly!.Time.Should().HaveCount(2);
-            result.Hourly.Temperature2m![0].Should().BeApproximately(8.0, 1e-6);
-        }
-
-        [Fact]
         public async Task Methods_ReturnNull_OnNonSuccessStatus()
         {
             // Arrange
@@ -486,7 +448,6 @@ namespace Xcalibur.Weather.Services.Tests
             (await service.GetCurrentAirQualityAsync("1", "2", CancellationToken.None)).Should().BeNull();
             (await service.GetHourlyForecastAsync("1", "2", 1, 0, "", CancellationToken.None)).Should().BeNull();
             (await service.GetDailyForecastAsync("1", "2", 1, 0, "", CancellationToken.None)).Should().BeNull();
-            (await service.GetYesterdayHourlyForecastAsync("1", "2", "2023-01-01", CancellationToken.None)).Should().BeNull();
         }
 
         [Fact]
@@ -522,6 +483,7 @@ namespace Xcalibur.Weather.Services.Tests
         [InlineData("60.1695", "-149.9003", "gfs_seamless")] // Alaska (outside all regional bounds, uses global fallback)
         [InlineData("35.6762", "139.6503", "jma_msm")] // Tokyo, Japan
         [InlineData("-33.8688", "151.2093", "ecmwf_ifs025")] // Sydney, Australia
+        [InlineData("-24.7761086", "134.7550000", "ecmwf_ifs025")] // Central Australia
         [InlineData("-41.2865", "174.7762", "ecmwf_ifs025")] // Wellington, New Zealand
         [InlineData("0", "0", "gfs_seamless")] // Atlantic Ocean - global fallback
         [InlineData("-23.5505", "-46.6333", "gfs_seamless")] // São Paulo, Brazil
@@ -581,6 +543,7 @@ namespace Xcalibur.Weather.Services.Tests
         [InlineData("43.6532", "-79.3832", "ncep_nbm_conus")] // Toronto, Canada (hourly model selection still resolves to CONUS)
         [InlineData("35.6762", "139.6503", "jma_seamless")] // Tokyo, Japan
         [InlineData("-33.8688", "151.2093", "ecmwf_ifs025")] // Sydney, Australia
+        [InlineData("-24.7761086", "134.7550000", "ecmwf_ifs025")] // Central Australia
         [InlineData("0", "0", "gfs_seamless")] // Atlantic Ocean - global fallback
         [InlineData("-23.5505", "-46.6333", "gfs_seamless")] // São Paulo, Brazil
         public async Task GetHourlyForecastAsync_SelectsCorrectModel_ForLocation(string latitude, string longitude, string expectedModel)
@@ -632,6 +595,94 @@ namespace Xcalibur.Weather.Services.Tests
             handler.CapturedRequestUri.Should().NotBeNull();
             handler.CapturedRequestUri.Should().Contain($"models={expectedModel}",
                 $"should have called API with model={expectedModel} for lat={latitude}, lon={longitude}");
+        }
+
+        [Theory]
+        [InlineData("40.7128", "-74.0060", "ncep_hrrr_conus_15min")] // New York, USA
+        [InlineData("34.0522", "-118.2437", "ncep_hrrr_conus_15min")] // Los Angeles, USA
+        [InlineData("43.6532", "-79.3832", "ncep_hrrr_conus_15min")] // Toronto, Canada (CONUS bounds take precedence)
+        [InlineData("53.5461", "-113.4938", "gem_hrdps_continental")] // Edmonton, Canada
+        [InlineData("51.5074", "-0.1278", "ukmo_seamless")] // London, UK
+        [InlineData("48.8566", "2.3522", "meteofrance_arome_france_hd")] // Paris, France
+        [InlineData("52.5200", "13.4050", "icon_d2")] // Berlin, Germany
+        [InlineData("48.2082", "16.3738", "geosphere_arome_austria")] // Vienna, Austria
+        [InlineData("35.6762", "139.6503", "jma_msm")] // Tokyo, Japan
+        [InlineData("-33.8688", "151.2093", "ecmwf_ifs025")] // Sydney, Australia
+        [InlineData("-24.7761086", "134.7550000", "ecmwf_ifs025")] // Central Australia
+        [InlineData("-41.2865", "174.7762", "ecmwf_ifs025")] // Wellington, New Zealand
+        [InlineData("0", "0", "gfs_seamless")] // Atlantic Ocean - global fallback
+        [InlineData("-23.5505", "-46.6333", "gfs_seamless")] // São Paulo, Brazil
+        public async Task GetShortTermForecastAsync_SelectsCorrectModel_ForLocation(string latitude, string longitude, string expectedModel)
+        {
+            // Arrange
+            var handler = CreateShortTermHandler();
+            using var http = new HttpClient(handler);
+            http.Timeout = TimeSpan.FromSeconds(30);
+            var service = new OpenMeteoService(http, NullLogger<OpenMeteoService>.Instance);
+
+            // Act
+            var result = await service.GetShortTermForecastAsync(latitude, longitude, "", CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            result!.Minutely15.Should().NotBeNull();
+            result.Minutely15!.Time.Should().ContainSingle();
+            handler.CapturedRequestUri.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain($"models={expectedModel}",
+                $"should have called API with model={expectedModel} for lat={latitude}, lon={longitude}");
+        }
+
+        [Theory]
+        [InlineData("invalid", "0")] // Invalid latitude for short-term - fallback
+        [InlineData("0", "invalid")] // Invalid longitude for short-term - fallback
+        public async Task GetShortTermForecastAsync_WithInvalidCoordinates_UsesFallbackModel(string latitude, string longitude)
+        {
+            // Arrange
+            var handler = CreateShortTermHandler();
+            using var http = new HttpClient(handler);
+            var service = new OpenMeteoService(http, NullLogger<OpenMeteoService>.Instance);
+
+            // Act
+            var result = await service.GetShortTermForecastAsync(latitude, longitude, "", CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("models=gfs_seamless",
+                "should fall back to gfs_seamless for invalid coordinates");
+        }
+
+        [Fact]
+        public async Task GetShortTermForecastAsync_UsesTargetModel_WhenSpecified()
+        {
+            // Arrange
+            var handler = CreateShortTermHandler();
+            using var http = new HttpClient(handler);
+            var service = new OpenMeteoService(http, NullLogger<OpenMeteoService>.Instance);
+
+            // Act – Sydney would otherwise resolve to ecmwf_ifs025
+            var result = await service.GetShortTermForecastAsync("-33.8688", "151.2093", "icon_seamless", CancellationToken.None);
+
+            // Assert
+            result.Should().NotBeNull();
+            handler.CapturedRequestUri.Should().Contain("models=icon_seamless");
+            handler.CapturedRequestUri.Should().NotContain("ecmwf_ifs025");
+        }
+
+        private static RequestCapturingHandler CreateShortTermHandler()
+        {
+            const string json =
+                """
+                {
+                  "minutely_15": {
+                    "time": ["2026-08-13T23:00"]
+                  }
+                }
+                """;
+
+            return new RequestCapturingHandler(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            });
         }
 
         [Theory]

@@ -1,6 +1,6 @@
 # Xcalibur.Weather.Services
 
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-blue.svg)](https://dotnet.microsoft.com/)
+[![.NET 11 | 10](https://img.shields.io/badge/.NET-11.0%20%7C%2010.0-blue.svg)](https://dotnet.microsoft.com/)
 [![NuGet](https://img.shields.io/nuget/v/Xcalibur.Weather.Services.svg)](https://www.nuget.org/packages/Xcalibur.Weather.Services/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE-2.0.txt)
 
@@ -21,10 +21,10 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 
 ## Latest Updates
 
-- **Package version**: `1.1.8`
-- **Models package dependency**: `1.1.6`
-- **Target framework**: .NET 10.0
-- **Latest release**: Expanded `WeatherAlertService` test suite with deserialization, guard-clause, and constructor null-check tests for all seven alert providers; total test count raised to 158
+- **Package version**: `1.1.9`
+- **Models package dependency**: `1.1.7`
+- **Target frameworks**: .NET 11.0 and .NET 10.0
+- **Latest release**: Reorganized the services into `Astronomy`, `Base`, `Location`, `Pollen`, and `Weather` folders, added a shared `ApiServiceBase` and centralized `ServiceUrls`, added multi-station observation selection with gap filling, and added a .NET 11 target
 - Migrated WeatherAlertService to current Meteoalarm, Environment Canada GeoMet, and BOM v1 alert APIs; refreshed alert models, examples, and regression coverage
 - Added `AtmosporeService` for pollen forecast data from Atmospore API
 - Added `WeatherAlertService` for multi-provider weather alerts (Meteoalarm, NWS, GDACS, Environment Canada, BOM Australia, EMSC, DWD)
@@ -80,7 +80,7 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 - **Multiple Weather Providers**: Integrated support for Open-Meteo, Geocodio, IpGeolocation.io, Atmospore, SunriseSunset.io, and OpenStreetMap APIs
 - **Multi-Source Weather Alerts**: Aggregated weather alerts from Meteoalarm, NWS, GDACS, Environment Canada, BOM Australia, EMSC, and DWD
 - **Comprehensive Weather Data**: Access current weather, forecasts, air quality, pollen forecasts, weather alerts, geocoding, and astronomical data
-- **Modern .NET 10**: Built with the latest .NET features and best practices
+- **Modern .NET**: Multi-targets .NET 11 and .NET 10 with the latest .NET features and best practices
 - **Async/Await**: Full asynchronous API support with cancellation tokens
 - **Logging Support**: Built-in logging using Microsoft.Extensions.Logging
 - **AOT-Ready**: Source-generated JSON contexts for Native AOT compilation support
@@ -91,11 +91,11 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 
 ## 🔧 Technology
 
-- **Target Framework**: .NET 10.0
-- **Current Package Version**: 1.1.8
+- **Target Frameworks**: .NET 11.0 and .NET 10.0
+- **Current Package Version**: 1.1.9
 - **Dependencies**:
-  - Microsoft.Extensions.Hosting (v10.0.14) - For logging and dependency injection abstractions
-  - Xcalibur.Weather.Models (v1.1.6) - Shared models and DTOs
+  - Microsoft.Extensions.Hosting (v11.0.1) - For logging and dependency injection abstractions
+  - Xcalibur.Weather.Models (v1.1.7) - Shared models and DTOs
 - **Features**:
   - Implicit usings enabled
   - Nullable reference types enabled
@@ -138,7 +138,7 @@ Install-Package Xcalibur.Weather.Services
 Or add to your project file:
 
 ```xml
-<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.8" />
+<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.9" />
 ```
 
 ## 🌦️ Services
@@ -721,9 +721,9 @@ if (locations != null)
 
 ## 📚 Dependencies
 
-- **.NET 10.0**: Target framework
-- **Microsoft.Extensions.Hosting** (v10.0.14): For hosting, logging, and dependency injection abstractions
-- **Xcalibur.Weather.Models** (v1.1.6)
+- **.NET 11.0 / .NET 10.0**: Target frameworks
+- **Microsoft.Extensions.Hosting** (v11.0.1): For hosting, logging, and dependency injection abstractions
+- **Xcalibur.Weather.Models** (v1.1.7)
 
 ## 🧪 Testing
 
@@ -821,33 +821,58 @@ All tests use:
 
 ```
 Xcalibur.Weather.Services/
-├── AtmosporeService.cs
-├── GeocodioService.cs
-├── IpGeoService.cs
-├── Observation/
-│   ├── BomObservationService.cs
-│   ├── DwdObservationService.cs
-│   ├── EcccObservationService.cs
-│   ├── JmaObservationService.cs
-│   ├── MetarObservationService.cs
-│   ├── MeteoFranceObservationService.cs
-│   ├── MetOfficeObservationService.cs
-│   ├── NwsObservationService.cs
-│   ├── ObservationHelper.cs
-│   ├── ObservationRegionResolver.cs
-│   ├── ObservationServiceBase.cs
-│   ├── WeatherObservationService.cs
-│   └── ARCHITECTURE.md
-├── OpenMeteoService.cs
-├── OpenStreetMapService.cs
-├── SunriseSunsetService.cs
-├── WeatherAlertService.cs
+├── Astronomy/
+│   ├── IpGeoService.cs
+│   └── SunriseSunsetService.cs
+├── Base/
+│   └── ApiServiceBase.cs
+├── Location/
+│   ├── GeocodioService.cs
+│   └── OpenStreetMapService.cs
+├── Pollen/
+│   └── AtmosporeService.cs
+├── Weather/
+│   ├── Observation/
+│   │   ├── BomObservationService.cs
+│   │   ├── DwdObservationService.cs
+│   │   ├── DwdObservationService.Stations.cs
+│   │   ├── EcccObservationService.cs
+│   │   ├── GeoHelper.cs
+│   │   ├── IObservationProvider.cs
+│   │   ├── JmaObservationService.cs
+│   │   ├── MetarObservationService.cs
+│   │   ├── MeteoFranceObservationService.cs
+│   │   ├── MetOfficeObservationService.cs
+│   │   ├── NwsObservationService.cs
+│   │   ├── ObservationHelper.cs
+│   │   ├── ObservationQuality.cs
+│   │   ├── ObservationRegionResolver.cs
+│   │   ├── ObservationSelector.cs
+│   │   ├── ObservationServiceBase.cs
+│   │   └── WeatherObservationService.cs
+│   ├── OpenMeteoService.cs
+│   └── WeatherAlertService.cs
+├── ServiceHelper.cs
+├── ServiceUrls.cs
+├── TimeService.cs
+├── TimeZoneHelper.cs
 └── Xcalibur.Weather.Services.csproj
 
 Xcalibur.Weather.Services.Tests/
+├── Observations/
+│   ├── DwdObservationServiceUnitTests.cs
+│   ├── EcccObservationServiceUnitTests.cs
+│   ├── JmaObservationServiceUnitTests.cs
+│   ├── MetarFallbackObservationServicesUnitTests.cs
+│   ├── NwsObservationServiceUnitTests.cs
+│   ├── ObservationParsingHelpersTests.cs
+│   ├── ObservationSelectorTests.cs
+│   ├── ObservationWeatherCodesTests.cs
+│   └── WeatherObservationServiceTests.cs
 ├── AtmosporeServiceTests.cs
 ├── ErrorHandlingTests.cs
 ├── GeocodioServiceTests.cs
+├── GeoHelperUnitTests.cs
 ├── IpGeoServiceTests.cs
 ├── OpenMeteoServiceTests.cs
 ├── ObservationServicesTests.cs
@@ -940,7 +965,18 @@ set ATMOSPORE_API_KEY=your_key_here
 
 ## 📜 Version History
 
-### v1.1.8 (Current)
+### v1.1.9 (Current)
+- Added a .NET 11 target alongside .NET 10; updated `Microsoft.Extensions.Hosting` to **v11.0.1** and `Xcalibur.Weather.Models` to **v1.1.7**
+- Reorganized the services into `Astronomy`, `Base`, `Location`, `Pollen`, and `Weather` folders
+- Added `ApiServiceBase` as a shared base class providing the HTTP client, logger, optional API key, and `TestApi`
+- Added `ServiceUrls` to centralize the URLs and URL templates of all external APIs
+- Added `ObservationSelector` to pick the best station from nearby candidates and fill missing fields from other stations
+- Added a built-in DWD station list to `DwdObservationService`
+- Added `TimeService` and `TimeZoneHelper` for testable, timezone-aware time handling
+- Moved `GeoHelper` into `Weather/Observation`; internals are now visible to the test projects
+- Expanded observation test coverage (DWD, ECCC, JMA, NWS, METAR fallback, selector, parsing helpers, and weather codes)
+
+### v1.1.8
 - Improved service reliability for weather lookups and alerts: failed requests are logged and return `null` instead of throwing, and `WeatherObservationService` falls back to global METAR when a regional provider returns no data
 - Observation lookups now accept an `AddressLocationModel` and resolve the region from the location's country, falling back to coordinates when no country is available
 - Hardened DWD alert handling: tolerates JSONP-wrapped `warnings.json` responses and can filter warnings (including advance information) by federal state
@@ -1079,7 +1115,7 @@ set ATMOSPORE_API_KEY=your_key_here
 
 This project is licensed under the Apache License 2.0. See the [LICENSE-2.0.txt](LICENSE-2.0.txt) file for details.
 
-Copyright © 2006 - 2026, Xcalibur Systems, LLC - All Rights Reserved
+Copyright © 2006 - 2027, Xcalibur Systems, LLC - All Rights Reserved
 
 ## 🔗 Related Projects
 
@@ -1089,20 +1125,6 @@ Copyright © 2006 - 2026, Xcalibur Systems, LLC - All Rights Reserved
 *Part of the Xcalibur Weather ecosystem for comprehensive weather data integration.*
 
 ---
-
-## 👥 Contributing
-
-Contributions are welcome! Please feel free to submit issues or pull requests to improve the library.
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
----
-
-*Part of the Xcalibur Weather ecosystem for comprehensive weather data integration.*
 
 ## Author
 

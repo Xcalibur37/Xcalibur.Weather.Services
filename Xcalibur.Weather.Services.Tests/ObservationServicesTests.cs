@@ -4,7 +4,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xcalibur.Weather.Models.Implementation.Observations;
 using Xcalibur.Weather.Models.Testing;
-using Xcalibur.Weather.Services.Observation;
+using Xcalibur.Weather.Services.Weather.Observation;
 
 namespace Xcalibur.Weather.Services.Tests
 {
@@ -79,7 +79,7 @@ namespace Xcalibur.Weather.Services.Tests
             http.Timeout = TimeSpan.FromSeconds(30);
             var service = new MetarObservationService(http, NullLogger.Instance);
 
-            var result = await service.GetObservationAsync(40.6413, -73.7781, CancellationToken.None);
+            var result = await service.GetAsync(40.6413, -73.7781, CancellationToken.None);
 
             result.Should().NotBeNull();
             result!.StationId.Should().Be("KJFK");
@@ -130,7 +130,7 @@ namespace Xcalibur.Weather.Services.Tests
             http.Timeout = TimeSpan.FromSeconds(30);
             var service = new MetarObservationService(http, NullLogger.Instance);
 
-            var result = await service.GetObservationAsync(39.4301, -77.8042, CancellationToken.None);
+            var result = await service.GetAsync(39.4301, -77.8042, CancellationToken.None);
 
             result.Should().NotBeNull();
             result!.StationId.Should().Be("KMRB");
@@ -169,7 +169,7 @@ namespace Xcalibur.Weather.Services.Tests
             http.Timeout = TimeSpan.FromSeconds(30);
             var service = new MetarObservationService(http, NullLogger.Instance);
 
-            var result = await service.GetObservationAsync(51.5074, -0.1278, CancellationToken.None);
+            var result = await service.GetAsync(51.5074, -0.1278, CancellationToken.None);
 
             result.Should().NotBeNull();
             result!.StationId.Should().Be("EGLL");
@@ -186,7 +186,7 @@ namespace Xcalibur.Weather.Services.Tests
             http.Timeout = TimeSpan.FromSeconds(30);
             var service = new MetarObservationService(http, NullLogger.Instance);
 
-            var result = await service.GetObservationAsync(40.6413, -73.7781, CancellationToken.None);
+            var result = await service.GetAsync(40.6413, -73.7781, CancellationToken.None);
 
             result.Should().BeNull();
             handler.CallCount.Should().Be(1);
@@ -206,7 +206,7 @@ namespace Xcalibur.Weather.Services.Tests
             http.Timeout = TimeSpan.FromSeconds(30);
             var service = new MetarObservationService(http, NullLogger.Instance);
 
-            var result = await service.GetObservationAsync(-23.5505, -46.6333, CancellationToken.None);
+            var result = await service.GetAsync(-23.5505, -46.6333, CancellationToken.None);
 
             result.Should().BeNull();
             handler.CallCount.Should().Be(3);
@@ -242,7 +242,7 @@ namespace Xcalibur.Weather.Services.Tests
             http.Timeout = TimeSpan.FromSeconds(30);
             var service = new MetarObservationService(http, NullLogger.Instance);
 
-            var result = await service.GetObservationAsync(39.4301, -77.8042, CancellationToken.None);
+            var result = await service.GetAsync(39.4301, -77.8042, CancellationToken.None);
 
             result.Should().NotBeNull();
             result!.VisibilityKm.Should().BeNull();
@@ -342,7 +342,7 @@ namespace Xcalibur.Weather.Services.Tests
 
             var service = new NwsObservationService(http, NullLogger.Instance);
 
-            var result = await service.GetObservationAsync(39.4301, -77.8042, CancellationToken.None);
+            var result = await service.GetAsync(39.4301, -77.8042, CancellationToken.None);
 
             result.Should().NotBeNull();
             result!.StationId.Should().Be("KMRB");
@@ -364,7 +364,7 @@ namespace Xcalibur.Weather.Services.Tests
             using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
             var service = new NwsObservationService(http, NullLogger.Instance);
 
-            var result = await service.GetObservationAsync(39.4301, -77.8042, CancellationToken.None);
+            var result = await service.GetAsync(39.4301, -77.8042, CancellationToken.None);
 
             result.Should().BeNull();
         }
@@ -395,7 +395,7 @@ namespace Xcalibur.Weather.Services.Tests
             using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
             var service = new NwsObservationService(http, NullLogger.Instance);
 
-            var result = await service.GetObservationAsync(39.4301, -77.8042, CancellationToken.None);
+            var result = await service.GetAsync(39.4301, -77.8042, CancellationToken.None);
 
             result.Should().BeNull();
         }
@@ -450,7 +450,7 @@ namespace Xcalibur.Weather.Services.Tests
             using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
             var service = new NwsObservationService(http, NullLogger.Instance);
 
-            var result = await service.GetObservationAsync(39.4301, -77.8042, CancellationToken.None);
+            var result = await service.GetAsync(39.4301, -77.8042, CancellationToken.None);
 
             result.Should().BeNull();
         }
@@ -587,7 +587,7 @@ namespace Xcalibur.Weather.Services.Tests
             {
                 var uri = request.RequestUri!.ToString();
 
-                if (uri.Contains("geo.weather.gc.ca", StringComparison.OrdinalIgnoreCase))
+                if (uri.Contains("api.weather.gc.ca/collections/swob-realtime", StringComparison.OrdinalIgnoreCase))
                 {
                     return new HttpResponseMessage(HttpStatusCode.InternalServerError);
                 }
@@ -677,7 +677,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new MetarObservationService(http, NullLogger.Instance);
 
             // Act
-            await service.GetObservationAsync(40.0, -75.0, CancellationToken.None);
+            await service.GetAsync(40.0, -75.0, CancellationToken.None);
 
             // Assert – host and path are correct, bbox params are present
             handler.CapturedRequestUri.Should().NotBeNull();
@@ -697,7 +697,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new NwsObservationService(http, NullLogger.Instance);
 
             // Act
-            await service.GetObservationAsync(38.89, -77.04, CancellationToken.None);
+            await service.GetAsync(38.89, -77.04, CancellationToken.None);
 
             // Assert
             handler.CapturedRequestUri.Should().NotBeNull();
@@ -754,7 +754,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new NwsObservationService(http, NullLogger.Instance);
 
             // Act
-            await service.GetObservationAsync(38.89, -77.04, CancellationToken.None);
+            await service.GetAsync(38.89, -77.04, CancellationToken.None);
 
             // Assert – last call must be the station observation URL
             lastUri.Should().NotBeNull();
@@ -771,15 +771,15 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new EcccObservationService(http, NullLogger.Instance);
 
             // Act
-            await service.GetObservationAsync(43.65, -79.38, CancellationToken.None);
+            await service.GetAsync(43.65, -79.38, CancellationToken.None);
 
-            // Assert – GeoMet WFS endpoint with SWOB-REALTIME layer and bbox params
+            // Assert – MSC GeoMet OGC API swob-realtime collection with bbox, time window and newest-first sort
             handler.CapturedRequestUri.Should().NotBeNull();
-            handler.CapturedRequestUri.Should().Contain("geo.weather.gc.ca/geomet");
-            handler.CapturedRequestUri.Should().Contain("service=WFS");
-            handler.CapturedRequestUri.Should().Contain("typeName=SWOB-REALTIME");
-            handler.CapturedRequestUri.Should().Contain("outputFormat=application/json");
+            handler.CapturedRequestUri.Should().Contain("api.weather.gc.ca/collections/swob-realtime/items");
+            handler.CapturedRequestUri.Should().Contain("f=json");
             handler.CapturedRequestUri.Should().Contain("bbox=");
+            handler.CapturedRequestUri.Should().Contain("datetime=");
+            handler.CapturedRequestUri.Should().Contain("sortby=-obs_date_tm");
         }
 
         [Fact]
@@ -792,7 +792,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new EcccObservationService(http, NullLogger.Instance);
 
             // Act
-            var result = await service.GetObservationAsync(43.65, -79.38, CancellationToken.None);
+            var result = await service.GetAsync(43.65, -79.38, CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -810,7 +810,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new EcccObservationService(http, NullLogger.Instance);
 
             // Act
-            var result = await service.GetObservationAsync(43.65, -79.38, CancellationToken.None);
+            var result = await service.GetAsync(43.65, -79.38, CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -831,7 +831,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new DwdObservationService(http, NullLogger.Instance, metarService);
 
             // Act
-            await service.GetObservationAsync(52.47, 13.40, CancellationToken.None);
+            await service.GetAsync(52.47, 13.40, CancellationToken.None);
 
             // Assert – URL must use DWD Open Data POI base URL with stationId-BEOB.csv pattern
             handler.CapturedRequestUri.Should().NotBeNull();
@@ -850,7 +850,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new DwdObservationService(http, NullLogger.Instance, metarService);
 
             // Act
-            var result = await service.GetObservationAsync(52.47, 13.40, CancellationToken.None);
+            var result = await service.GetAsync(52.47, 13.40, CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -859,31 +859,38 @@ namespace Xcalibur.Weather.Services.Tests
         [Fact]
         public async Task DwdObservationService_GetObservationAsync_ReturnsObservation_WhenCsvValid()
         {
-            // Arrange – realistic minimal DWD POI CSV (4 lines, semicolon-separated)
-            // Columns: date(0), time(1), cloud(2), ..., dewp(5), ..., temp(9), ..., vis(14),
-            //          ..., gust(18), ..., winddir(22), windspd(23), ..., precip1h(33), ...,
-            //          wmo(35), pressure(36), humidity(37)
-            // Use 39 fields to cover all required indices
-            var csvFields = new string[39];
+            // Arrange – minimal DWD POI CSV (4 lines, semicolon-separated); columns are located
+            // by their English header name, so only the used columns need real names
+            var csvFields = new string[38];
             Array.Fill(csvFields, "---");
+            var headerFields = new string[csvFields.Length];
+            for (var i = 0; i < headerFields.Length; i++) headerFields[i] = $"unused_{i}";
+
+            void Set(int index, string name, string value)
+            {
+                headerFields[index] = name;
+                csvFields[index] = value;
+            }
+
             csvFields[0] = "15.08.26";   // date DD.MM.YY
             csvFields[1] = "12:00";       // time HH:MM UTC
-            csvFields[2] = "2";           // cloud oktas (Few)
-            csvFields[5] = "14,5";        // dewpoint °C (German decimal comma)
-            csvFields[9] = "22,3";        // temperature °C
-            csvFields[14] = "100";        // visibility (units of 100m → 10 km)
-            csvFields[18] = "50";         // wind gust km/h
-            csvFields[22] = "270";        // wind direction degrees
-            csvFields[23] = "20";         // wind speed km/h
-            csvFields[33] = "0";          // precip last hour mm
-            csvFields[35] = "10";         // WMO weather code
-            csvFields[36] = "1015,2";     // sea level pressure hPa
-            csvFields[37] = "62";         // relative humidity %
+            Set(2, "cloud_cover_total", "25");                                          // % → 2 oktas (Few)
+            Set(5, "dew_point_temperature_at_2_meter_above_ground", "14,5");            // °C (decimal comma)
+            Set(9, "dry_bulb_temperature_at_2_meter_above_ground", "22,3");             // °C
+            Set(14, "horizontal_visibility", "10");                                     // km
+            Set(18, "maximum_wind_speed_as_10_minutes_mean_during_last_hour", "30");    // not the gust
+            Set(21, "maximum_wind_speed_last_hour", "50");                              // gust km/h
+            Set(22, "mean_wind_direction_during_last_10 min_at_10_meters_above_ground", "270");
+            Set(23, "mean_wind_speed_during last_10_min_at_10_meters_above_ground", "20");
+            Set(33, "precipitation_amount_last_hour", "0");
+            Set(35, "present_weather", "10");
+            Set(36, "pressure_reduced_to_mean_sea_level", "1015,2");
+            Set(37, "relative_humidity", "62");
 
-            // DWD CSV: header line, units line, German header, data line
-            var header = "Stations_id;Mess_datum_WOZ;" + string.Join(";", Enumerable.Repeat("field", csvFields.Length - 2));
-            var units = "---;" + string.Join(";", Enumerable.Repeat("unit", csvFields.Length - 1));
-            var germanHeader = "Datum;" + string.Join(";", Enumerable.Repeat("Feld", csvFields.Length - 1));
+            // DWD CSV: English header line, units line, German header, data line
+            var header = string.Join(";", headerFields);
+            var units = string.Join(";", Enumerable.Repeat("unit", csvFields.Length));
+            var germanHeader = string.Join(";", Enumerable.Repeat("Feld", csvFields.Length));
             var dataLine = string.Join(";", csvFields);
             var csv = $"{header}\n{units}\n{germanHeader}\n{dataLine}\n";
 
@@ -895,7 +902,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new DwdObservationService(http, NullLogger.Instance, metarService);
 
             // Act – Berlin coords route to station 10637
-            var result = await service.GetObservationAsync(52.47, 13.40, CancellationToken.None);
+            var result = await service.GetAsync(52.47, 13.40, CancellationToken.None);
 
             // Assert
             result.Should().NotBeNull();
@@ -929,7 +936,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new JmaObservationService(http, NullLogger.Instance, metarService);
 
             // Act
-            await service.GetObservationAsync(35.68, 139.77, CancellationToken.None);
+            await service.GetAsync(35.68, 139.77, CancellationToken.None);
 
             // Assert
             handler.CapturedRequestUri.Should().NotBeNull();
@@ -961,7 +968,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new JmaObservationService(http, NullLogger.Instance, metarService);
 
             // Act
-            await service.GetObservationAsync(35.68, 139.77, CancellationToken.None);
+            await service.GetAsync(35.68, 139.77, CancellationToken.None);
 
             // Assert – one of the parallel calls must be the station table URL
             capturedUris.Should().Contain(uri => uri.Contains("jma.go.jp/bosai/amedas/const/amedastable.json"));
@@ -997,7 +1004,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new JmaObservationService(http, NullLogger.Instance, metarService);
 
             // Act
-            await service.GetObservationAsync(35.68, 139.77, CancellationToken.None);
+            await service.GetAsync(35.68, 139.77, CancellationToken.None);
 
             // Assert – URL must target the map snapshot with the formatted timestamp
             mapUri.Should().NotBeNull();
@@ -1026,7 +1033,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new JmaObservationService(http, NullLogger.Instance, metarService);
 
             // Act
-            var result = await service.GetObservationAsync(35.68, 139.77, CancellationToken.None);
+            var result = await service.GetAsync(35.68, 139.77, CancellationToken.None);
 
             // Assert – fell back to METAR, region stamped as Japan
             result.Should().NotBeNull();

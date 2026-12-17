@@ -3,6 +3,7 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xcalibur.Weather.Models.Testing;
+using Xcalibur.Weather.Services.Location;
 
 namespace Xcalibur.Weather.Services.Tests
 {
@@ -12,7 +13,7 @@ namespace Xcalibur.Weather.Services.Tests
     public sealed class GeocodioServiceTests
     {
         [Fact]
-        public async Task TestApiKey_ReturnsTrue_WhenHttpOk()
+        public async Task TestApi_ReturnsTrue_WhenHttpOk()
         {
             // Arrange
             var response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -26,14 +27,14 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new GeocodioService(http, "DUMMY_TOKEN", NullLogger<GeocodioService>.Instance);
 
             // Act
-            var result = await service.TestApiKey(CancellationToken.None);
+            var result = await service.TestApi(CancellationToken.None);
 
             // Assert
             result.Should().BeTrue();
         }
 
         [Fact]
-        public async Task TestApiKey_ReturnsFalse_WhenForbidden()
+        public async Task TestApi_ReturnsFalse_WhenForbidden()
         {
             // Arrange
             var response = new HttpResponseMessage(HttpStatusCode.Forbidden)
@@ -47,7 +48,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new GeocodioService(http, "DUMMY_TOKEN", NullLogger<GeocodioService>.Instance);
 
             // Act
-            var result = await service.TestApiKey(CancellationToken.None);
+            var result = await service.TestApi(CancellationToken.None);
 
             // Assert
             result.Should().BeFalse();
@@ -86,7 +87,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new GeocodioService(http, "DUMMY_TOKEN", NullLogger<GeocodioService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("query", "US", CancellationToken.None);
+            var result = await service.GetAsync("query", "US", CancellationToken.None);
 
             // Assert
             result.Should().NotBeNull();
@@ -96,8 +97,8 @@ namespace Xcalibur.Weather.Services.Tests
             r.AddressComponents.Should().NotBeNull();
             r.AddressComponents!.City.Should().Be("TestCity");
             r.Location.Should().NotBeNull();
-            r.Location!.Latitude.Should().Be((decimal)12.34);
-            r.Location.Longitude.Should().Be((decimal)56.78);
+            r.Location!.Latitude.Should().Be(12.34m);
+            r.Location.Longitude.Should().Be(56.78m);
         }
 
         [Fact]
@@ -115,7 +116,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new GeocodioService(http, "DUMMY_TOKEN", NullLogger<GeocodioService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("query", "US", CancellationToken.None);
+            var result = await service.GetAsync("query", "US", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -136,7 +137,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new GeocodioService(http, "DUMMY_TOKEN", NullLogger<GeocodioService>.Instance);
 
             // Act
-            var result = await service.GetLocationsAsync("query", "US", CancellationToken.None);
+            var result = await service.GetAsync("query", "US", CancellationToken.None);
 
             // Assert - invalid JSON should be handled and return null
             result.Should().BeNull();

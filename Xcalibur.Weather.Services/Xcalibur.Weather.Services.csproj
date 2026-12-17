@@ -1,18 +1,18 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFramework>net10.0</TargetFramework>
+		<TargetFrameworks>net11.0;net10.0</TargetFrameworks>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 
 		<!-- NuGet Package Metadata -->
 		<PackageId>Xcalibur.Weather.Services</PackageId>
-		<Version>1.1.8</Version>
+		<Version>1.1.9</Version>
 		<Authors>Joshua Arzt</Authors>
 		<Company>Xcalibur Systems, LLC.</Company>
 		<Product>Xcalibur.Weather.Services</Product>
 		<Description>A comprehensive .NET library providing HTTP client services for weather-related APIs. Seamless integration with multiple weather data providers including Open-Meteo, Geocodio, IpGeolocation.io, Atmospore, SunriseSunset.io, and OpenStreetMap for weather forecasting, geocoding, air quality monitoring, pollen insights, multi-source weather alerts, and astronomical data.</Description>
-		<Copyright>Copyright © 2006 - 2026, Xcalibur Systems, LLC - All Rights Reserved</Copyright>
+		<Copyright>Copyright © 2006 - 2027, Xcalibur Systems, LLC - All Rights Reserved</Copyright>
 		<RepositoryUrl>https://github.com/Xcalibur37/Xcalibur.Weather.Services</RepositoryUrl>
 		<RepositoryType>git</RepositoryType>
 		<PackageIcon>X_logo_512.png</PackageIcon>
@@ -49,7 +49,12 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
-		<PackageReference Include="Xcalibur.Weather.Models" Version="1.1.6" />
+		<PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
+		<PackageReference Include="Xcalibur.Weather.Models" Version="1.1.7" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="Xcalibur.Weather.Tests" />
+		<InternalsVisibleTo Include="Xcalibur.Weather.Services.Tests" />
 	</ItemGroup>
 </Project>

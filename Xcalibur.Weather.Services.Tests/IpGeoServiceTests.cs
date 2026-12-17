@@ -3,6 +3,7 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xcalibur.Weather.Models.Testing;
+using Xcalibur.Weather.Services.Astronomy;
 
 namespace Xcalibur.Weather.Services.Tests
 {
@@ -12,7 +13,7 @@ namespace Xcalibur.Weather.Services.Tests
     public sealed class IpGeoServiceTests
     {
         [Fact]
-        public async Task TestApiKey_ReturnsTrue_WhenHttpOk()
+        public async Task TestApi_ReturnsTrue_WhenHttpOk()
         {
             // Arrange
             var response = new HttpResponseMessage(HttpStatusCode.OK)
@@ -26,14 +27,14 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new IpGeoService(http, "DUMMY_KEY", NullLogger<IpGeoService>.Instance);
 
             // Act
-            var result = await service.TestApiKey(CancellationToken.None);
+            var result = await service.TestApi(CancellationToken.None);
 
             // Assert
             result.Should().BeTrue();
         }
 
         [Fact]
-        public async Task TestApiKey_ReturnsFalse_WhenUnauthorized()
+        public async Task TestApi_ReturnsFalse_WhenUnauthorized()
         {
             // Arrange
             var response = new HttpResponseMessage(HttpStatusCode.Unauthorized)
@@ -47,7 +48,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new IpGeoService(http, "DUMMY_KEY", NullLogger<IpGeoService>.Instance);
 
             // Act
-            var result = await service.TestApiKey(CancellationToken.None);
+            var result = await service.TestApi(CancellationToken.None);
 
             // Assert
             result.Should().BeFalse();
@@ -85,7 +86,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new IpGeoService(http, "DUMMY_KEY", NullLogger<IpGeoService>.Instance);
 
             // Act
-            var result = await service.GetSunMoonDataAsync("12.34", "56.78", CancellationToken.None);
+            var result = await service.GetAsync("12.34", "56.78", CancellationToken.None);
 
             // Assert
             result.Should().NotBeNull();
@@ -117,7 +118,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new IpGeoService(http, "DUMMY_KEY", NullLogger<IpGeoService>.Instance);
 
             // Act
-            var result = await service.GetSunMoonDataAsync("12.34", "56.78", CancellationToken.None);
+            var result = await service.GetAsync("12.34", "56.78", CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -138,7 +139,7 @@ namespace Xcalibur.Weather.Services.Tests
             var service = new IpGeoService(http, "DUMMY_KEY", NullLogger<IpGeoService>.Instance);
 
             // Act
-            var result = await service.GetSunMoonDataAsync("12.34", "56.78", CancellationToken.None);
+            var result = await service.GetAsync("12.34", "56.78", CancellationToken.None);
 
             // Assert - invalid JSON should be handled and return null
             result.Should().BeNull();
