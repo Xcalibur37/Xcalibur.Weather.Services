@@ -21,10 +21,11 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 
 ## Latest Updates
 
-- **Package version**: `1.1.9`
-- **Models package dependency**: `1.1.7`
+- **Package version**: `1.1.10`
+- **Models package dependency**: `1.1.9`
 - **Target frameworks**: .NET 11.0 and .NET 10.0
-- **Latest release**: Reorganized the services into `Astronomy`, `Base`, `Location`, `Pollen`, and `Weather` folders, added a shared `ApiServiceBase` and centralized `ServiceUrls`, added multi-station observation selection with gap filling, and added a .NET 11 target
+- **Latest release**: Updated `Xcalibur.Weather.Models` for improved weather alert classification, with fewer alerts falling under `Other`
+- Reorganized the services into `Astronomy`, `Base`, `Location`, `Pollen`, and `Weather` folders, added a shared `ApiServiceBase` and centralized `ServiceUrls`, added multi-station observation selection with gap filling, and added a .NET 11 target
 - Migrated WeatherAlertService to current Meteoalarm, Environment Canada GeoMet, and BOM v1 alert APIs; refreshed alert models, examples, and regression coverage
 - Added `AtmosporeService` for pollen forecast data from Atmospore API
 - Added `WeatherAlertService` for multi-provider weather alerts (Meteoalarm, NWS, GDACS, Environment Canada, BOM Australia, EMSC, DWD)
@@ -34,7 +35,7 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 - Added source-generated METAR observation JSON handling for Native AOT compatibility
 - Added METAR visibility handling for numeric, string, and null `visib` payloads
 - Optimized METAR widening-search logic and replaced magic numbers with named constants
-- **All 158 unit tests passing** with comprehensive coverage across all services
+- **All 619 unit tests passing** with comprehensive coverage across all services
 
 ## 📋 Table of Contents
 
@@ -92,10 +93,10 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 ## 🔧 Technology
 
 - **Target Frameworks**: .NET 11.0 and .NET 10.0
-- **Current Package Version**: 1.1.9
+- **Current Package Version**: 1.1.10
 - **Dependencies**:
   - Microsoft.Extensions.Hosting (v11.0.1) - For logging and dependency injection abstractions
-  - Xcalibur.Weather.Models (v1.1.7) - Shared models and DTOs
+  - Xcalibur.Weather.Models (v1.1.9) - Shared models and DTOs
 - **Features**:
   - Implicit usings enabled
   - Nullable reference types enabled
@@ -138,7 +139,7 @@ Install-Package Xcalibur.Weather.Services
 Or add to your project file:
 
 ```xml
-<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.9" />
+<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.10" />
 ```
 
 ## 🌦️ Services
@@ -723,35 +724,36 @@ if (locations != null)
 
 - **.NET 11.0 / .NET 10.0**: Target frameworks
 - **Microsoft.Extensions.Hosting** (v11.0.1): For hosting, logging, and dependency injection abstractions
-- **Xcalibur.Weather.Models** (v1.1.7)
+- **Xcalibur.Weather.Models** (v1.1.9)
 
 ## 🧪 Testing
 
 The project includes comprehensive unit tests in the `Xcalibur.Weather.Services.Tests` project.
 
-Current test status: **158 passing tests** across the solution, including full deserialization, guard-clause, and constructor null-check coverage for WeatherAlertService and updated regression coverage for endpoint migrations and observation-service behavior.
+Current test status: **619 passing tests** across the solution, including full deserialization, guard-clause, and constructor null-check coverage for WeatherAlertService, combined alert classification, and regression coverage for endpoint migrations and observation-service behavior.
 
 ### Running Tests
 
 ```bash
-dotnet test
+dotnet run --project Xcalibur.Weather.Services.Tests
 ```
 
 All tests use:
-- **xUnit** as the testing framework
+- **xUnit v3** as the testing framework
 - **FluentAssertions** for readable assertions
-- **DelegatingHandlerStub** from `Xcalibur.Weather.Models.Testing` for HTTP mocking
+- **DelegatingHandlerStub** from `Xcalibur.Weather.Models.Testing` and **RichardSzalay.MockHttp** for HTTP mocking
+- **FakeTimeProvider** for time-dependent observation tests
 - **NullLogger** for lightweight test logging
 
 ### Test Statistics
 
-- **Total Tests**: 158
+- **Total Tests**: 619
 - **Status**: ✅ All passing
 - **Coverage**: Comprehensive unit tests for all services
 
 ### Current Test Coverage
 
-**OpenMeteoServiceTests**
+**OpenMeteoServiceTests** (69 tests)
 - Current weather deserialization and validation
 - Current and hourly air quality data retrieval (US and EU AQI metrics)
 - Hourly air quality forecasts with configurable time ranges
@@ -782,8 +784,10 @@ All tests use:
 - Error handling for bad requests
 - Invalid JSON response handling
 
-**WeatherAlertServiceTests** (33 tests)
+**WeatherAlertServiceTests** (71 tests)
 - URL construction for all seven providers (Meteoalarm, NWS, GDACS, Environment Canada, BOM, EMSC, DWD)
+- Combined alert classification of NWS and Environment Canada responses
+- Meteoalarm area filtering and DWD state filtering / JSONP handling
 - Response deserialization for all seven providers with realistic JSON payloads
 - Guard-clause validation: unknown Meteoalarm country returns `null` without making an HTTP request
 - `[Theory]` coverage for null, empty, and whitespace latitude/longitude on NWS
@@ -791,7 +795,7 @@ All tests use:
 - Non-success HTTP status handling for all seven providers
 - User-Agent header preservation
 
-**ObservationServicesTests**
+**ObservationServicesTests** (33 tests)
 - Region resolution by latitude/longitude
 - METAR nearest observation selection, widening search behavior, and numeric `visib` regression coverage
 - Direct NWS observation deserialization and NWS-backed nearest observation routing
@@ -800,18 +804,26 @@ All tests use:
 - Regional fallback to METAR when provider requests fail
 - Station-local timestamp normalization
 
-**SunriseSunsetServiceTests**
+**Observations/** (352 tests)
+- DWD, ECCC, JMA, NWS, and METAR fallback observation services
+- `WeatherObservationService` routing and fallback
+- Station selection and gap filling, parsing helpers, and weather codes
+
+**GeoHelperMeteorologyUnitTests** (13 tests)
+- Meteorological calculations in `GeoHelper`
+
+**SunriseSunsetServiceTests** (3 tests)
 - Sunrise and sunset data deserialization
 - Error handling for non-success responses
 - Invalid JSON response handling
 
-**OpenStreetMapServiceTests**
+**OpenStreetMapServiceTests** (3 tests)
 - Location search and geocoding
 - User-Agent header management (default, preservation)
 - Error handling for bad requests
 - Invalid JSON response handling
 
-**ErrorHandlingTests**
+**ErrorHandlingTests** (16 tests)
 - Comprehensive HTTP exception handling across all services
 - Network error resilience validation
 - Timeout and cancellation behavior
@@ -965,7 +977,15 @@ set ATMOSPORE_API_KEY=your_key_here
 
 ## 📜 Version History
 
-### v1.1.9 (Current)
+### v1.1.10 (Current)
+- Updated `Xcalibur.Weather.Models` to **v1.1.9**
+- Alerts combined with `CombinedWeatherAlertInformation` are classified more precisely, with 15 new `AlertEventType` values so fewer fall under `Other`
+- **Behavior Change**: Some alerts now map to a different `AlertEventType`; for example, any rain or rainfall alert maps to `Rain`, hurricane force wind to `HighWind`, extreme wind chill to `ExtremeCold`, freezing fog to `Fog`, and storm surge takes precedence over flooding
+- `WmoCode` values now carry `[Description]` attributes
+- Added combined alert classification tests for NWS and Environment Canada responses, and tightened the GDACS event type URL test
+- Updated `FluentAssertions` (test project) to **v8.12.1**
+
+### v1.1.9
 - Added a .NET 11 target alongside .NET 10; updated `Microsoft.Extensions.Hosting` to **v11.0.1** and `Xcalibur.Weather.Models` to **v1.1.7**
 - Reorganized the services into `Astronomy`, `Base`, `Location`, `Pollen`, and `Weather` folders
 - Added `ApiServiceBase` as a shared base class providing the HTTP client, logger, optional API key, and `TestApi`

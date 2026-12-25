@@ -99,7 +99,7 @@ namespace Xcalibur.Weather.Services.Tests
             // Assert
             handler.CapturedRequestUri.Should().NotBeNull();
             handler.CapturedRequestUri.Should().Contain("gdacs.org/gdacsapi/api/events/geteventlist/MAP");
-            handler.CapturedRequestUri.Should().Contain("eventtype=");
+            handler.CapturedRequestUri.Should().Contain("eventtype=EQ;TC;FL;VO;DR;WF&");
             handler.CapturedRequestUri.Should().Contain("lat=39.43");
             handler.CapturedRequestUri.Should().Contain("lon=-77.80");
         }
@@ -994,6 +994,60 @@ namespace Xcalibur.Weather.Services.Tests
 
             // Assert
             result.Should().BeNull();
+        }
+
+        #endregion
+
+        #region Combined Alert Classification
+
+        [Theory]
+        [InlineData("Special Weather Statement", AlertEventType.SpecialWeatherStatement)]
+        [InlineData("Hurricane Force Wind Warning", AlertEventType.HighWind)]
+        [InlineData("Extreme Wind Chill Warning", AlertEventType.ExtremeCold)]
+        [InlineData("Wind Chill Advisory", AlertEventType.WindChill)]
+        [InlineData("Lake Wind Advisory", AlertEventType.Wind)]
+        [InlineData("Winter Weather Advisory", AlertEventType.WinterWeather)]
+        [InlineData("Snow Squall Warning", AlertEventType.SnowSquall)]
+        [InlineData("Freezing Fog Advisory", AlertEventType.Fog)]
+        [InlineData("Freezing Rain Advisory", AlertEventType.Ice)]
+        [InlineData("Storm Surge Warning", AlertEventType.StormSurge)]
+        [InlineData("Beach Hazards Statement", AlertEventType.BeachHazards)]
+        [InlineData("Hazardous Seas Warning", AlertEventType.HazardousSeas)]
+        [InlineData("Blowing Dust Advisory", AlertEventType.Dust)]
+        [InlineData("Ashfall Advisory", AlertEventType.VolcanicAsh)]
+        public async Task GetNwsAlertsAsync_Response_ClassifiesEventInCombinedAlerts(
+            string eventName, AlertEventType expected)
+        {
+            // Arrange
+            using var http = CreateStubClient($$"""{ "features": [ { "properties": { "event": "{{eventName}}" } } ] }""");
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var nws = await service.GetNwsAlertsAsync("38.89", "-77.03", CancellationToken.None);
+            var combined = new CombinedWeatherAlertInformation(null, nws, null, null, null, null, null, "38.89", "-77.03");
+
+            // Assert
+            combined.Alerts.Should().ContainSingle().Which.Event.Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData("RAINFALL WARNING", AlertEventType.Rain)]
+        [InlineData("SNOW SQUALL WATCH", AlertEventType.SnowSquall)]
+        [InlineData("WIND WARNING", AlertEventType.Wind)]
+        [InlineData("EXTREME COLD WARNING", AlertEventType.ExtremeCold)]
+        public async Task GetEnvironmentCanadaAlertsAsync_Response_ClassifiesEventInCombinedAlerts(
+            string alertName, AlertEventType expected)
+        {
+            // Arrange
+            using var http = CreateStubClient($$"""{ "features": [ { "properties": { "alert_name_en": "{{alertName}}" } } ] }""");
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var canada = await service.GetEnvironmentCanadaAlertsAsync(CancellationToken.None);
+            var combined = new CombinedWeatherAlertInformation(null, null, null, canada, null, null, null, "45.42", "-75.70");
+
+            // Assert
+            combined.Alerts.Should().ContainSingle().Which.Event.Should().Be(expected);
         }
 
         #endregion
