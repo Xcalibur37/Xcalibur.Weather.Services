@@ -21,12 +21,13 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 
 ## Latest Updates
 
-- **Package version**: `1.1.10`
-- **Models package dependency**: `1.1.9`
+- **Package version**: `1.1.11`
+- **Models package dependency**: `1.1.11`
 - **Target frameworks**: .NET 11.0 and .NET 10.0
-- **Latest release**: Updated `Xcalibur.Weather.Models` for improved weather alert classification, with fewer alerts falling under `Other`
+- **Latest release**: More precise weather alerts by location for BOM, DWD, Meteoalarm, and NWS, plus reverse geocoding with `OpenStreetMapService.ReverseAsync`; see [Version History](#-version-history) for behavior changes
+- Updated `Xcalibur.Weather.Models` for improved weather alert classification, with fewer alerts falling under `Other`
 - Reorganized the services into `Astronomy`, `Base`, `Location`, `Pollen`, and `Weather` folders, added a shared `ApiServiceBase` and centralized `ServiceUrls`, added multi-station observation selection with gap filling, and added a .NET 11 target
-- Migrated WeatherAlertService to current Meteoalarm, Environment Canada GeoMet, and BOM v1 alert APIs; refreshed alert models, examples, and regression coverage
+- Migrated WeatherAlertService to current Meteoalarm and Environment Canada GeoMet alert APIs; refreshed alert models, examples, and regression coverage
 - Added `AtmosporeService` for pollen forecast data from Atmospore API
 - Added `WeatherAlertService` for multi-provider weather alerts (Meteoalarm, NWS, GDACS, Environment Canada, BOM Australia, EMSC, DWD)
 - Added `WeatherObservationService` orchestration with regional providers and METAR fallback
@@ -35,7 +36,7 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 - Added source-generated METAR observation JSON handling for Native AOT compatibility
 - Added METAR visibility handling for numeric, string, and null `visib` payloads
 - Optimized METAR widening-search logic and replaced magic numbers with named constants
-- **All 619 unit tests passing** with comprehensive coverage across all services
+- **All 529 unit tests passing** with comprehensive coverage across all services
 
 ## 📋 Table of Contents
 
@@ -93,10 +94,10 @@ A comprehensive .NET library providing HTTP client services for weather-related 
 ## 🔧 Technology
 
 - **Target Frameworks**: .NET 11.0 and .NET 10.0
-- **Current Package Version**: 1.1.10
+- **Current Package Version**: 1.1.11
 - **Dependencies**:
   - Microsoft.Extensions.Hosting (v11.0.1) - For logging and dependency injection abstractions
-  - Xcalibur.Weather.Models (v1.1.9) - Shared models and DTOs
+  - Xcalibur.Weather.Models (v1.1.11) - Shared models and DTOs
 - **Features**:
   - Implicit usings enabled
   - Nullable reference types enabled
@@ -139,7 +140,7 @@ Install-Package Xcalibur.Weather.Services
 Or add to your project file:
 
 ```xml
-<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.10" />
+<PackageReference Include="Xcalibur.Weather.Services" Version="1.1.11" />
 ```
 
 ## 🌦️ Services
@@ -206,13 +207,13 @@ The `AtmosporeService` provides pollen forecast data from the Atmospore API (pol
 The `WeatherAlertService` aggregates weather alerts from multiple international sources without requiring an API key.
 
 **Key Features:**
-- **Meteoalarm**: European weather alerts by country feed name
-- **NWS** (National Weather Service): US weather alerts by coordinates
+- **Meteoalarm**: European weather alerts by country name or ISO code, optionally limited to place names and the areas around given coordinates
+- **NWS** (National Weather Service): US weather alerts by coordinates, optionally including the rest of the county
 - **GDACS** (Global Disaster Alert and Coordination System): Global disaster alerts
 - **Environment Canada**: Canadian weather warnings from the GeoMet `Current-Alerts` layer
-- **BOM Australia**: Australian weather warnings from the BOM v1 national warnings API
+- **BOM Australia**: Australian weather warnings from BOM's public FTP products, limited to the districts covering a point when coordinates are given
 - **EMSC** (European-Mediterranean Seismological Centre): Earthquake alerts by coordinates and radius
-- **DWD** (Deutscher Wetterdienst): German weather warnings
+- **DWD** (Deutscher Wetterdienst): German weather warnings and advance notices at the exact point, with German, English, Spanish, or French texts
 - Automatic User-Agent header management for provider compatibility
 
 ### WeatherObservationService
@@ -243,6 +244,7 @@ The `OpenStreetMapService` provides geocoding through OpenStreetMap Nominatim.
 
 **Key Features:**
 - Forward geocoding (address to coordinates)
+- Reverse geocoding (coordinates to a city-level address), in the local language by default
 - Address details in results
 - Country-filtered searches
 - No API key required
@@ -518,6 +520,16 @@ if (meteoalarmAlerts?.Warnings != null)
 {
     Console.WriteLine($"Found {meteoalarmAlerts.Warnings.Count} Meteoalarm alerts");
 }
+
+// Only the warnings for a place; the location also matches areas by outline, but only together with area names.
+// ISO country codes also work.
+if (WeatherAlertService.IsMeteoalarmCountrySupported("AT"))
+{
+    var viennaAlerts = await weatherAlertService.GetMeteoalarmAlertsAsync(
+        "AT",
+        areaNames: ["Wien"],
+        location: (48.2082, 16.3738));
+}
 ```
 
 #### Get NWS Alerts (US)
@@ -534,6 +546,21 @@ if (nwsAlerts?.Features != null)
         Console.WriteLine($"Event: {feature.Properties?.Event}");
         Console.WriteLine($"Severity: {feature.Properties?.Severity}");
     }
+}
+
+// Also include alerts elsewhere in the county and forecast zone
+var countyAlerts = await weatherAlertService.GetNwsAlertsWithCountyAsync("40.7128", "-74.0060");
+var elsewhere = countyAlerts?.Features?.Where(f => f.IsElsewhereInCounty);
+```
+
+#### Get DWD Alerts (Germany)
+
+```csharp
+var dwdAlerts = await weatherAlertService.GetDwdAlertsAsync("52.5200", "13.4050");
+
+foreach (var warning in dwdAlerts?.Warnings?.Values.SelectMany(w => w) ?? [])
+{
+    Console.WriteLine($"{warning.RegionName}: {warning.Headline}");
 }
 ```
 
@@ -564,7 +591,12 @@ if (bomAlerts?.Data != null)
         Console.WriteLine($"Warning: {warning.Title}");
     }
 }
+
+// Only the warnings covering a location
+var localAlerts = await weatherAlertService.GetBomAlertsAsync(latitude: "-33.8688", longitude: "151.2093");
 ```
+
+District filtering uses BOM's area boundaries, which are downloaded from BOM on first use and cached for 30 days in `Xcalibur.Weather/BomBoundaries` under the local application data folder (`%LOCALAPPDATA%` on Windows, `~/.local/share` on Linux, `~/Library/Application Support` on macOS), or under the temporary folder if that is not writable. They are not shipped with the library because BOM's [copyright terms](http://www.bom.gov.au/other/copyright.shtml) restrict redistribution and commercial use. Warnings that need a boundary file are left out until it is downloaded; `BomBoundaryCache.LateDownloadCompleted` is raised when a slow download finishes, so they can be fetched again. Partial files left by an interrupted download are deleted when the cache is first loaded.
 
 ### Weather Observation Examples
 
@@ -656,7 +688,7 @@ var openStreetMapService = new OpenStreetMapService(
 #### Search for Locations
 
 ```csharp
-var locations = await openStreetMapService.GetLocationsAsync(
+var locations = await openStreetMapService.GetAsync(
     "1600 Pennsylvania Avenue NW, Washington, DC",
     "en-US",
     "us");
@@ -669,6 +701,15 @@ if (locations != null)
         Console.WriteLine($"Coordinates: {location.Lat}, {location.Lon}");
     }
 }
+```
+
+#### Find the Address at Coordinates
+
+```csharp
+// Names are in the local language unless a language code is given
+var place = await openStreetMapService.ReverseAsync(48.1371, 11.5754, "en");
+
+Console.WriteLine($"{place?.Address?.City}, {place?.Address?.State}");
 ```
 
 ## 🌐 API Endpoints
@@ -699,15 +740,15 @@ if (locations != null)
 - **Documentation**: [Atmospore API Docs](https://pollenapi.com/docs)
 
 ### Weather Alert Sources
-- **Meteoalarm**: `https://feeds.meteoalarm.org/api/v1/warnings/feeds-{countryName}` (European country feed alerts)
-- **NWS**: `https://api.weather.gov/alerts/active` (US National Weather Service)
+- **Meteoalarm**: `https://feeds.meteoalarm.org/api/v1/warnings/feeds-{countryName}` (European country feed alerts; the Netherlands uses the much smaller `https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-netherlands` Atom feed with CAP details)
+- **NWS**: `https://api.weather.gov/alerts/active` (US National Weather Service, by point or by county and forecast zone)
 - **GDACS**: `https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP` (Global disasters)
 - **Environment Canada**: `https://geo.weather.gc.ca/geomet?service=WFS&version=2.0.0&request=GetFeature&typeNames=Current-Alerts&outputFormat=application/json` (Canadian GeoMet alerts)
-- **BOM**: `https://api.weather.bom.gov.au/v1/warnings` (Australian Bureau of Meteorology national warnings)
-- **EMSC**: `https://www.seismicportal.eu/fdsnws/event/1/query` (European earthquake alerts)
-- **DWD**: `https://www.dwd.de/DWD/warnungen/warnapp/json/warnings.json` (German weather service)
+- **BOM**: `ftp://ftp.bom.gov.au/anon/gen/fwo/` (Australian Bureau of Meteorology CAP warnings), with area boundaries from `ftp://ftp.bom.gov.au/anon/home/adfd/spatial/`
+- **EMSC**: `https://www.seismicportal.eu/fdsnws/event/1/query` (European earthquake alerts from the last 24 hours)
+- **DWD**: `https://maps.dwd.de/geoserver/dwd/ows` (German weather service warnings and advance notices at the requested point, from the `dwd:Warnungen_Gemeinden` layer). The layer is German only; English, Spanish, and French texts are taken from the DWD open data CAP files according to `CultureInfo.CurrentUICulture` (German keeps the layer text, other languages get English)
 - **API Key**: Not required
-- **Note**: NWS requires a User-Agent header (automatically added by the service); Meteoalarm now uses country feed names, while Environment Canada and BOM return national datasets that can be filtered client-side
+- **Note**: NWS requires a User-Agent header (automatically added by the service); Meteoalarm uses country feed names and matches warning areas by place name or, where the feed provides outlines, by coordinates; Environment Canada returns a national dataset that can be filtered client-side
 
 ### SunriseSunset.io
 - **Base URL**: `https://api.sunrisesunset.io/json`
@@ -715,22 +756,23 @@ if (locations != null)
 - **Documentation**: [SunriseSunset.io Docs](https://sunrisesunset.io/api/)
 
 ### OpenStreetMap Nominatim
-- **Base URL**: `https://nominatim.openstreetmap.org/search`
+- **Search**: `https://nominatim.openstreetmap.org/search`
+- **Reverse**: `https://nominatim.openstreetmap.org/reverse`
 - **API Key**: Not required
 - **Requirement**: A descriptive `User-Agent` header is required
-- **Documentation**: [Nominatim Search API](https://nominatim.org/release-docs/latest/api/Search/)
+- **Documentation**: [Nominatim Search API](https://nominatim.org/release-docs/latest/api/Search/), [Nominatim Reverse API](https://nominatim.org/release-docs/latest/api/Reverse/)
 
 ## 📚 Dependencies
 
 - **.NET 11.0 / .NET 10.0**: Target frameworks
 - **Microsoft.Extensions.Hosting** (v11.0.1): For hosting, logging, and dependency injection abstractions
-- **Xcalibur.Weather.Models** (v1.1.9)
+- **Xcalibur.Weather.Models** (v1.1.11)
 
 ## 🧪 Testing
 
 The project includes comprehensive unit tests in the `Xcalibur.Weather.Services.Tests` project.
 
-Current test status: **619 passing tests** across the solution, including full deserialization, guard-clause, and constructor null-check coverage for WeatherAlertService, combined alert classification, and regression coverage for endpoint migrations and observation-service behavior.
+Current test status: **529 passing tests** across the solution, including full deserialization, guard-clause, and constructor null-check coverage for WeatherAlertService, combined alert classification, and regression coverage for endpoint migrations and observation-service behavior.
 
 ### Running Tests
 
@@ -747,7 +789,7 @@ All tests use:
 
 ### Test Statistics
 
-- **Total Tests**: 619
+- **Total Tests**: 529
 - **Status**: ✅ All passing
 - **Coverage**: Comprehensive unit tests for all services
 
@@ -775,25 +817,42 @@ All tests use:
 - Error handling for non-success responses
 - Invalid JSON response handling
 
-**AtmosporeServiceTests** (9 tests)
+**AtmosporeServiceTests** (10 tests)
 - API key validation (OK, unauthorized, forbidden)
 - Pollen forecast data deserialization
 - URL generation with explicit and null dates
-- API key header verification
+- API key header verification, and that the key is not in the URL
 - Request parameter validation
 - Error handling for bad requests
 - Invalid JSON response handling
 
-**WeatherAlertServiceTests** (71 tests)
-- URL construction for all seven providers (Meteoalarm, NWS, GDACS, Environment Canada, BOM, EMSC, DWD)
+**WeatherAlertServiceTests** (68 tests)
+- URL construction for Meteoalarm, NWS, GDACS, Environment Canada, and EMSC
 - Combined alert classification of NWS and Environment Canada responses
-- Meteoalarm area filtering and DWD state filtering / JSONP handling
-- Response deserialization for all seven providers with realistic JSON payloads
+- Meteoalarm area filtering by name and outline
+- Response deserialization with realistic JSON payloads
 - Guard-clause validation: unknown Meteoalarm country returns `null` without making an HTTP request
 - `[Theory]` coverage for null, empty, and whitespace latitude/longitude on NWS
 - Constructor `ArgumentNullException` for null `HttpClient` and null `ILogger`
-- Non-success HTTP status handling for all seven providers
+- Non-success HTTP status handling for all HTTP providers
 - User-Agent header preservation
+
+**WeatherAlertServiceBomTests** (11 tests)
+- State product selection, CAP parsing, and download failures
+- Meteoalarm country support by name and ISO code
+
+**WeatherAlertServiceBomDistrictTests** (12 tests)
+- District, marine zone, and neighbouring state filtering
+- Boundary download, caching, refresh, and cleanup
+
+**WeatherAlertServiceCountyTests** (5 tests)
+- NWS county and forecast zone alerts, coverage, and partial failures
+
+**WeatherAlertServiceDwdTests** (13 tests)
+- Point queries, advance notices, translated texts, and invalid input
+
+**WeatherAlertServiceMeteoalarmAtomTests** (3 tests)
+- Netherlands Atom feed with CAP details
 
 **ObservationServicesTests** (33 tests)
 - Region resolution by latitude/longitude
@@ -804,22 +863,25 @@ All tests use:
 - Regional fallback to METAR when provider requests fail
 - Station-local timestamp normalization
 
-**Observations/** (352 tests)
+**Observations/** (241 tests)
 - DWD, ECCC, JMA, NWS, and METAR fallback observation services
 - `WeatherObservationService` routing and fallback
-- Station selection and gap filling, parsing helpers, and weather codes
+- Station selection and gap filling, and parsing helpers
 
 **GeoHelperMeteorologyUnitTests** (13 tests)
 - Meteorological calculations in `GeoHelper`
 
-**SunriseSunsetServiceTests** (3 tests)
-- Sunrise and sunset data deserialization
+**TimeZoneHelperTests** (13 tests)
+- Time zone conversions, including null dates and time zones
+
+**SunriseSunsetServiceTests** (4 tests)
+- Sunrise, sunset, and other sun and moon data deserialization
 - Error handling for non-success responses
 - Invalid JSON response handling
 
-**OpenStreetMapServiceTests** (3 tests)
+**OpenStreetMapServiceTests** (8 tests)
 - Location search and geocoding
-- User-Agent header management (default, preservation)
+- Reverse geocoding URL, language, and address deserialization
 - Error handling for bad requests
 - Invalid JSON response handling
 
@@ -844,6 +906,20 @@ Xcalibur.Weather.Services/
 ├── Pollen/
 │   └── AtmosporeService.cs
 ├── Weather/
+│   ├── Bom/
+│   │   ├── BomAreaFilter.cs
+│   │   ├── BomBoundaryCache.cs
+│   │   ├── BomCapParser.cs
+│   │   ├── BomFtpFileSource.cs
+│   │   ├── IBomBoundarySource.cs
+│   │   └── IBomFileSource.cs
+│   ├── Dwd/
+│   │   ├── DwdAlertTexts.cs
+│   │   └── DwdWfsResponse.cs
+│   ├── Geo/
+│   │   └── PolygonGeometry.cs
+│   ├── Meteoalarm/
+│   │   └── MeteoalarmXml.cs
 │   ├── Observation/
 │   │   ├── BomObservationService.cs
 │   │   ├── DwdObservationService.cs
@@ -879,7 +955,6 @@ Xcalibur.Weather.Services.Tests/
 │   ├── NwsObservationServiceUnitTests.cs
 │   ├── ObservationParsingHelpersTests.cs
 │   ├── ObservationSelectorTests.cs
-│   ├── ObservationWeatherCodesTests.cs
 │   └── WeatherObservationServiceTests.cs
 ├── AtmosporeServiceTests.cs
 ├── ErrorHandlingTests.cs
@@ -890,6 +965,12 @@ Xcalibur.Weather.Services.Tests/
 ├── ObservationServicesTests.cs
 ├── OpenStreetMapServiceTests.cs
 ├── SunriseSunsetServiceTests.cs
+├── TimeZoneHelperTests.cs
+├── WeatherAlertServiceBomDistrictTests.cs
+├── WeatherAlertServiceBomTests.cs
+├── WeatherAlertServiceCountyTests.cs
+├── WeatherAlertServiceDwdTests.cs
+├── WeatherAlertServiceMeteoalarmAtomTests.cs
 ├── WeatherAlertServiceTests.cs
 └── Xcalibur.Weather.Services.Tests.csproj
 ```
@@ -977,7 +1058,21 @@ set ATMOSPORE_API_KEY=your_key_here
 
 ## 📜 Version History
 
-### v1.1.10 (Current)
+### v1.1.11 (Current)
+- Updated `Xcalibur.Weather.Models` to **v1.1.11**
+- **BOM**: Warnings now come from the CAP files on BOM's public FTP service; `GetBomAlertsAsync` accepts optional `latitude` and `longitude` to return only the warnings covering a point
+- **DWD**: Warnings and advance notices are queried at the exact point, with English, Spanish, or French texts according to `CultureInfo.CurrentUICulture`
+- **NWS**: Added `GetNwsAlertsWithCountyAsync`, which also returns alerts elsewhere in the county and forecast zone, flagged with `IsElsewhereInCounty`
+- **Meteoalarm**: `GetMeteoalarmAlertsAsync` accepts ISO country codes and optional `location` (used together with `areaNames`) and `areaFilter` arguments, matches area names by whole words, and lists the matched area first; added `IsMeteoalarmCountrySupported`; the Netherlands uses the smaller Atom feed
+- **OpenStreetMap**: Added `ReverseAsync` for reverse geocoding
+- Added `IBomFileSource` and `IBomBoundarySource` as optional `WeatherAlertService` constructor arguments, to replace the BOM download or boundary cache
+- **Behavior Change**: BOM alerts require outbound FTP access, and filtering by point downloads boundary files and caches them on disk
+- **Behavior Change**: `GetDwdAlertsAsync` ignores `stateShort`, and returns `null` without a request for invalid coordinates
+- **Behavior Change**: EMSC returns only earthquakes from the last 24 hours, and green Meteoalarm entries (no hazard) are dropped
+- **Breaking Change**: Removed `ServiceUrls.WeatherAlerts.TestBomAlertsUrl`; `BomAlertsUrl` is now an FTP directory and `DwdAlertsUrl` a template
+- **Breaking Change** (from Models): `MeteoalarmCapInfoResponse.Category` is now a list of strings
+
+### v1.1.10
 - Updated `Xcalibur.Weather.Models` to **v1.1.9**
 - Alerts combined with `CombinedWeatherAlertInformation` are classified more precisely, with 15 new `AlertEventType` values so fewer fall under `Other`
 - **Behavior Change**: Some alerts now map to a different `AlertEventType`; for example, any rain or rainfall alert maps to `Rain`, hurricane force wind to `HighWind`, extreme wind chill to `ExtremeCold`, freezing fog to `Fog`, and storm surge takes precedence over flooding
@@ -994,7 +1089,6 @@ set ATMOSPORE_API_KEY=your_key_here
 - Added a built-in DWD station list to `DwdObservationService`
 - Added `TimeService` and `TimeZoneHelper` for testable, timezone-aware time handling
 - Moved `GeoHelper` into `Weather/Observation`; internals are now visible to the test projects
-- Expanded observation test coverage (DWD, ECCC, JMA, NWS, METAR fallback, selector, parsing helpers, and weather codes)
 
 ### v1.1.8
 - Improved service reliability for weather lookups and alerts: failed requests are logged and return `null` instead of throwing, and `WeatherObservationService` falls back to global METAR when a regional provider returns no data

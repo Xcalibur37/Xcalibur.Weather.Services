@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using FluentAssertions;
@@ -99,5 +100,76 @@ namespace Xcalibur.Weather.Services.Tests
             result.Should().BeNull();
         }
 
-            }
+        [Theory]
+        [InlineData(null, "")]
+        [InlineData("de", "&accept-language=de")]
+        public async Task ReverseAsync_SendsInvariantCoordinates_AndOptionalLanguage(string? languageCode, string expectedSuffix)
+        {
+            // Arrange – German formats decimals with a comma
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            var handler = new RequestCapturingHandler(JsonResponse("{}"));
+            using var http = new HttpClient(handler);
+            var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
+
+            // Act
+            await service.ReverseAsync(51.7989, -10.6156, languageCode, CancellationToken.None);
+
+            // Assert
+            handler.CapturedRequestUri.Should().Be(
+                "https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&zoom=10&lat=51.7989&lon=-10.6156" +
+                expectedSuffix);
         }
+
+        [Fact]
+        public async Task ReverseAsync_ReturnsDeserializedAddress_WhenHttpOk()
+        {
+            // Arrange
+            using var http = new HttpClient(new DelegatingHandlerStub(JsonResponse(
+                """
+                {
+                  "lat": "48.1371",
+                  "lon": "11.5754",
+                  "display_name": "München, Bayern, Deutschland",
+                  "address": {
+                    "city": "München",
+                    "state_district": "Oberbayern",
+                    "state": "Bayern",
+                    "country_code": "de"
+                  }
+                }
+                """)));
+            var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
+
+            // Act
+            var result = await service.ReverseAsync(48.1371, 11.5754, token: CancellationToken.None);
+
+            // Assert
+            result.Should().BeEquivalentTo(new
+            {
+                Lat = "48.1371",
+                Lon = "11.5754",
+                DisplayName = "München, Bayern, Deutschland",
+                Address = new { City = "München", StateDistrict = "Oberbayern", State = "Bayern", CountryCode = "de" }
+            });
+        }
+
+        [Theory]
+        [InlineData(HttpStatusCode.TooManyRequests, "{}")]
+        [InlineData(HttpStatusCode.OK, "{ invalid-json ")]
+        public async Task ReverseAsync_ReturnsNull_OnFailure(HttpStatusCode status, string content)
+        {
+            // Arrange
+            using var http = new HttpClient(new DelegatingHandlerStub(JsonResponse(content, status)));
+            var service = new OpenStreetMapService(http, NullLogger<OpenStreetMapService>.Instance);
+
+            // Act
+            var result = await service.ReverseAsync(48.1371, 11.5754, token: CancellationToken.None);
+
+            // Assert
+            result.Should().BeNull();
+        }
+
+        private static HttpResponseMessage JsonResponse(string content, HttpStatusCode status = HttpStatusCode.OK) =>
+            new(status) { Content = new StringContent(content, Encoding.UTF8, "application/json") };
+    }
+}

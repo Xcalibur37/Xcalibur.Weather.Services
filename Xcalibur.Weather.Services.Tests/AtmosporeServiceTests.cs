@@ -257,5 +257,25 @@ namespace Xcalibur.Weather.Services.Tests
             // Assert
             result.Should().BeNull();
         }
+
+        [Fact]
+        public async Task GetPollenForecastAsync_DoesNotPutApiKeyInUrl()
+        {
+            // Arrange
+            var handler = new RecordingHandler(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"meta":{}}""", Encoding.UTF8, "application/json")
+            });
+
+            using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+            var service = new AtmosporeService(http, "DUMMY_KEY", NullLogger<AtmosporeService>.Instance);
+
+            // Act
+            await service.GetAsync("39.43", "-77.80", "2026-05-27", 1, CancellationToken.None);
+
+            // Assert
+            handler.Request.Should().NotBeNull();
+            handler.Request!.RequestUri!.ToString().Should().NotContain("DUMMY_KEY");
+        }
     }
 }

@@ -127,26 +127,6 @@ namespace Xcalibur.Weather.Services.Tests
         }
 
         [Fact]
-        public async Task GetBomAlertsAsync_SendsCorrectUrl()
-        {
-            // Arrange – the v1 endpoint returns all Australian warnings; filter by state client-side
-            var response = new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("{}", Encoding.UTF8, "application/json")
-            };
-            var handler = new RequestCapturingHandler(response);
-            using var http = new HttpClient(handler);
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            await service.GetBomAlertsAsync(CancellationToken.None);
-
-            // Assert
-            handler.CapturedRequestUri.Should().NotBeNull();
-            handler.CapturedRequestUri.Should().Contain("api.weather.bom.gov.au/v1/warnings");
-        }
-
-        [Fact]
         public async Task GetEmscAlertsAsync_SendsCorrectUrl_WithDefaultRadius()
         {
             // Arrange
@@ -192,23 +172,21 @@ namespace Xcalibur.Weather.Services.Tests
         }
 
         [Fact]
-        public async Task GetDwdAlertsAsync_SendsCorrectUrl()
+        public async Task GetEmscAlertsAsync_RequestsOnlyTheLastDay()
         {
             // Arrange
-            var response = new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("{}", Encoding.UTF8, "application/json")
-            };
-            var handler = new RequestCapturingHandler(response);
+            var handler = new RequestCapturingHandler(new HttpResponseMessage(HttpStatusCode.NoContent));
             using var http = new HttpClient(handler);
             var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
 
             // Act
-            await service.GetDwdAlertsAsync("48.1351", "11.5820", CancellationToken.None);
+            var result = await service.GetEmscAlertsAsync("48.8566", "2.3522", token: CancellationToken.None);
 
-            // Assert
-            handler.CapturedRequestUri.Should().NotBeNull();
-            handler.CapturedRequestUri.Should().Contain("dwd.de/DWD/warnungen/warnapp/json/warnings.json");
+            // Assert – EMSC answers 204 when there are no recent events
+            result!.Features.Should().BeEmpty();
+            var start = handler.CapturedRequestUri!.Split("&start=")[1];
+            DateTime.Parse(start, System.Globalization.CultureInfo.InvariantCulture)
+                .Should().BeCloseTo(DateTime.UtcNow.AddHours(-24), TimeSpan.FromMinutes(1));
         }
 
         // ── Deserialization tests ──────────────────────────────────────────────
@@ -317,51 +295,6 @@ namespace Xcalibur.Weather.Services.Tests
         }
 
         [Fact]
-        public async Task GetBomAlertsAsync_DeserializesResponse_WhenHttpOk()
-        {
-            // Arrange – v1 endpoint wraps warnings in a "data" array
-            var json =
-                """
-                {
-                  "data": [
-                    {
-                      "id": "IDN36615.20260115_0800",
-                      "type": "severe-thunderstorm",
-                      "phase": "alert",
-                      "title": "Severe Thunderstorm Warning",
-                      "state": "NSW",
-                      "warning_level": "Yellow",
-                      "areas": ["Sydney", "Newcastle"],
-                      "issue_time": "2026-01-15T08:00:00Z",
-                      "expiry_time": "2026-01-15T20:00:00Z"
-                    }
-                  ]
-                }
-                """;
-
-            var response = new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json")
-            };
-
-            using var http = new HttpClient(new DelegatingHandlerStub(response));
-            http.Timeout = TimeSpan.FromSeconds(30);
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var result = await service.GetBomAlertsAsync(CancellationToken.None);
-
-            // Assert
-            result.Should().NotBeNull();
-            result!.Data.Should().HaveCount(1);
-            result.Data[0].Id.Should().Be("IDN36615.20260115_0800");
-            result.Data[0].Type.Should().Be("severe-thunderstorm");
-            result.Data[0].State.Should().Be("NSW");
-            result.Data[0].WarningLevel.Should().Be("Yellow");
-            result.Data[0].Areas.Should().Equal("Sydney", "Newcastle");
-        }
-
-        [Fact]
         public async Task GetMeteoalarmAlertsAsync_ReturnsNull_OnNonSuccessStatus()
         {
             // Arrange
@@ -420,22 +353,6 @@ namespace Xcalibur.Weather.Services.Tests
 
             // Act
             var result = await service.GetEnvironmentCanadaAlertsAsync(CancellationToken.None);
-
-            // Assert
-            result.Should().BeNull();
-        }
-
-        [Fact]
-        public async Task GetBomAlertsAsync_ReturnsNull_OnNonSuccessStatus()
-        {
-            // Arrange
-            var response = new HttpResponseMessage(HttpStatusCode.BadGateway);
-            using var http = new HttpClient(new DelegatingHandlerStub(response));
-            http.Timeout = TimeSpan.FromSeconds(30);
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var result = await service.GetBomAlertsAsync(CancellationToken.None);
 
             // Assert
             result.Should().BeNull();
@@ -626,58 +543,6 @@ namespace Xcalibur.Weather.Services.Tests
         }
 
         [Fact]
-        public async Task GetDwdAlertsAsync_DeserializesResponse_WhenHttpOk()
-        {
-            // Arrange – DWD returns all German warnings as nested dictionaries:
-            // outer key = region code, value = list of DwdWarningResponse
-            var json =
-                """
-                {
-                  "time": 1736934000000,
-                  "warnings": {
-                    "105315000": [
-                      {
-                        "start": 1736931600000,
-                        "end": 1736953200000,
-                        "event": "FROST",
-                        "headline": "Amtliche WARNUNG vor FROST",
-                        "description": "Leichter Frost um -3 Grad.",
-                        "instruction": "Schutz empfohlen.",
-                        "level": 1,
-                        "type": 22,
-                        "stateShort": "BY",
-                        "regionName": "München"
-                      }
-                    ]
-                  }
-                }
-                """;
-
-            var response = new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json")
-            };
-
-            using var http = new HttpClient(new DelegatingHandlerStub(response));
-            http.Timeout = TimeSpan.FromSeconds(30);
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var result = await service.GetDwdAlertsAsync("48.1351", "11.5820", CancellationToken.None);
-
-            // Assert
-            result.Should().NotBeNull();
-            result!.Warnings.Should().ContainKey("105315000");
-            var regionWarnings = result.Warnings!["105315000"];
-            regionWarnings.Should().ContainSingle();
-            var warning = regionWarnings.Single();
-            warning.Event.Should().Be("FROST");
-            warning.Level.Should().Be(1);
-            warning.StateShort.Should().Be("BY");
-            warning.RegionName.Should().Be("München");
-        }
-
-        [Fact]
         public async Task GetMeteoalarmAlertsAsync_ReturnsNull_ForUnknownCountry()
         {
             // Arrange – country not present in the feed-slug dictionary
@@ -855,149 +720,6 @@ namespace Xcalibur.Weather.Services.Tests
 
         #endregion
 
-        #region DWD Parsing and State Filtering
-
-        // Mirrors the real feed shape: warn-cell ID -> array of warnings
-        private const string DwdStateJson =
-            """
-            {
-              "time": 1700000000000,
-              "warnings": {
-                "809162000": [
-                  { "event": "STURM", "level": 3, "stateShort": "BY", "regionName": "Stadt Muenchen", "start": 1700000000000, "end": 1700003600000 }
-                ],
-                "805315000": [
-                  { "event": "FROST", "level": 2, "stateShort": "NW", "regionName": "Stadt Koeln" },
-                  { "event": "NEBEL", "level": 1, "stateShort": "by", "regionName": "Kreis Dachau" }
-                ],
-                "811000000": [
-                  { "event": "REGEN", "level": 2, "stateShort": "BE", "regionName": "Berlin" }
-                ]
-              },
-              "vorabInformation": {
-                "809162000": [
-                  { "event": "STARKREGEN", "level": 2, "stateShort": "BY", "regionName": "Stadt Muenchen" }
-                ],
-                "811000000": [
-                  { "event": "WIND", "level": 2, "stateShort": "BE", "regionName": "Berlin" }
-                ]
-              }
-            }
-            """;
-
-        [Fact]
-        public async Task GetDwdAlertsAsync_WithoutState_ReturnsAllWarnings()
-        {
-            // Arrange
-            using var http = CreateStubClient(DwdStateJson);
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var result = await service.GetDwdAlertsAsync("48.1", "11.6", CancellationToken.None);
-
-            // Assert
-            result.Should().NotBeNull();
-            result!.Time.Should().Be(1700000000000);
-            result.Warnings.Should().HaveCount(3);
-            result.VorabInformation.Should().HaveCount(2);
-            result.Warnings!["809162000"].Should().ContainSingle();
-            result.Warnings["809162000"][0].Event.Should().Be("STURM");
-            result.Warnings["809162000"][0].Level.Should().Be(3);
-            result.Warnings["805315000"].Should().HaveCount(2);
-        }
-
-        [Fact]
-        public async Task GetDwdAlertsAsync_WithJsonpWrapper_ParsesSuccessfully()
-        {
-            // Arrange
-            using var http = CreateStubClient($"warnWetter.loadWarnings({DwdStateJson});");
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var result = await service.GetDwdAlertsAsync("48.1", "11.6", CancellationToken.None);
-
-            // Assert
-            result.Should().NotBeNull();
-            result!.Warnings.Should().HaveCount(3);
-            result.VorabInformation.Should().HaveCount(2);
-        }
-
-        [Fact]
-        public async Task GetDwdAlertsAsync_WithState_KeepsOnlyMatchingState()
-        {
-            // Arrange
-            using var http = CreateStubClient(DwdStateJson);
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var result = await service.GetDwdAlertsAsync("48.1", "11.6", CancellationToken.None, "BY");
-
-            // Assert
-            result.Should().NotBeNull();
-            result!.Warnings.Should().NotBeNull();
-            result.Warnings!.Keys.Should().BeEquivalentTo("809162000", "805315000");
-
-            // Cell 805315000 contains NW and "by" (lower-case) - only the BY match remains
-            result.Warnings["805315000"].Should().ContainSingle().Which.Event.Should().Be("NEBEL");
-            result.Warnings.Values.SelectMany(v => v)
-                .Should().OnlyContain(w => string.Equals(w.StateShort, "BY", StringComparison.OrdinalIgnoreCase));
-
-            result.VorabInformation!.Keys.Should().BeEquivalentTo("809162000");
-            result.VorabInformation["809162000"][0].Event.Should().Be("STARKREGEN");
-        }
-
-        [Fact]
-        public async Task GetDwdAlertsAsync_WithStateWithNoMatches_ReturnsEmptyCollections()
-        {
-            // Arrange
-            using var http = CreateStubClient(DwdStateJson);
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var result = await service.GetDwdAlertsAsync("54.3", "10.1", CancellationToken.None, "SH");
-
-            // Assert
-            result.Should().NotBeNull();
-            result!.Warnings.Should().BeEmpty();
-            result.VorabInformation.Should().BeEmpty();
-        }
-
-        [Fact]
-        public async Task GetDwdAlertsAsync_FilteredResponse_MapsToCombinedAlerts()
-        {
-            // Arrange
-            using var http = CreateStubClient(DwdStateJson);
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var dwd = await service.GetDwdAlertsAsync("52.52", "13.40", CancellationToken.None, "BE");
-            var combined = new CombinedWeatherAlertInformation(null, null, null, null, null, null, dwd, "52.52", "13.40");
-
-            // Assert
-            dwd.Should().NotBeNull();
-            combined.DataSources.Should().Contain("DWD");
-            combined.Alerts.Should().ContainSingle();
-            combined.Alerts[0].Source.Should().Be("DWD");
-            combined.Alerts[0].AreaDescription.Should().Be("Berlin");
-            combined.Alerts[0].Severity.Should().Be(AlertSeverity.Moderate);
-        }
-
-        [Fact]
-        public async Task GetDwdAlertsAsync_ReturnsNull_ForInvalidJson()
-        {
-            // Arrange
-            using var http = CreateStubClient("not json");
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var result = await service.GetDwdAlertsAsync("48.1", "11.6", CancellationToken.None, "BY");
-
-            // Assert
-            result.Should().BeNull();
-        }
-
-        #endregion
-
         #region Combined Alert Classification
 
         [Theory]
@@ -1081,8 +803,8 @@ namespace Xcalibur.Weather.Services.Tests
                       "alert": {
                         "identifier": "multi-1",
                         "info": [
-                          { "language": "en-GB", "event": "Rain", "severity": "Minor" },
-                          { "language": "fr-FR", "event": "Pluie", "severity": "Minor" }
+                          { "language": "en-GB", "category": ["Met"], "responseType": ["Monitor"], "event": "Rain", "severity": "Minor" },
+                          { "language": "fr-FR", "category": ["Met"], "event": "Pluie", "severity": "Minor" }
                         ]
                       }
                     }
@@ -1100,7 +822,115 @@ namespace Xcalibur.Weather.Services.Tests
             var info = result!.Warnings.Should().ContainSingle().Which.Alert!.Info;
             info.Should().HaveCount(2);
             info![0].Event.Should().Be("Rain");
+            info[0].Category.Should().Equal("Met");
             info[1].Event.Should().Be("Pluie");
+        }
+
+        [Theory]
+        [InlineData("Emilia e Romagna", "Roma", 0)]
+        [InlineData("Kreis Rostock - Küste", "Rostock", 1)]
+        [InlineData("Milano", "Città metropolitana di Milano", 1)]
+        public async Task GetMeteoalarmAlertsAsync_MatchesAreasByWholeWords(string area, string place, int expected)
+        {
+            // Arrange
+            var json = $$"""{ "warnings": [ { "alert": { "info": [ { "area": [ { "areaDesc": "{{area}}" } ] } ] } } ] }""";
+            using var http = CreateStubClient(json);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetMeteoalarmAlertsAsync("IT", CancellationToken.None, [place]);
+
+            // Assert
+            result!.Warnings.Should().HaveCount(expected);
+        }
+
+        [Fact]
+        public async Task GetMeteoalarmAlertsAsync_DropsGreenNoHazardEntries()
+        {
+            // Arrange
+            var json =
+                """
+                { "warnings": [
+                  { "alert": { "identifier": "green", "info": [
+                    { "parameter": [ { "valueName": "awareness_level", "value": "1; green; Minor" } ] } ] } },
+                  { "alert": { "identifier": "yellow", "info": [
+                    { "parameter": [ { "valueName": "awareness_level", "value": "2; yellow; Moderate" } ] } ] } }
+                ] }
+                """;
+            using var http = CreateStubClient(json);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetMeteoalarmAlertsAsync("IT", CancellationToken.None);
+
+            // Assert
+            result!.Warnings.Should().ContainSingle().Which.Alert!.Identifier.Should().Be("yellow");
+        }
+
+        [Fact]
+        public async Task GetMeteoalarmAlertsAsync_ListsMatchedAreaFirst()
+        {
+            // Arrange
+            var json =
+                """
+                { "warnings": [ { "alert": { "info": [
+                  { "area": [ { "areaDesc": "Kreis Uelzen" }, { "areaDesc": "Kreis Harburg" } ] }
+                ] } } ] }
+                """;
+            using var http = CreateStubClient(json);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetMeteoalarmAlertsAsync("DE", CancellationToken.None, ["Harburg"]);
+
+            // Assert
+            var areas = result!.Warnings.Should().ContainSingle().Which.Alert!.Info![0].Area;
+            areas!.Select(a => a.AreaDesc).Should().Equal("Kreis Harburg", "Kreis Uelzen");
+        }
+
+        [Theory]
+        [InlineData(32.5, 34.9, 1)]
+        [InlineData(30.0, 34.9, 0)]
+        public async Task GetMeteoalarmAlertsAsync_MatchesAreasByOutline(double latitude, double longitude, int expected)
+        {
+            // Arrange
+            var json =
+                """
+                { "warnings": [ { "alert": { "info": [
+                  { "area": [ { "areaDesc": "Sharon", "polygon": [ "32,34.5 33,34.5 33,35.2 32,35.2 32,34.5" ] } ] }
+                ] } } ] }
+                """;
+            using var http = CreateStubClient(json);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetMeteoalarmAlertsAsync(
+                "IL", CancellationToken.None, ["Netanya"], (latitude, longitude));
+
+            // Assert
+            result!.Warnings.Should().HaveCount(expected);
+        }
+
+        [Fact]
+        public async Task GetMeteoalarmAlertsAsync_RemovesExcludedAreasBeforeMatching()
+        {
+            // Arrange
+            var json =
+                """
+                { "warnings": [
+                  { "alert": { "identifier": "island", "info": [ { "area": [ { "areaDesc": "Madeira - Porto Santo" } ] } ] } },
+                  { "alert": { "identifier": "city", "info": [ { "area": [ { "areaDesc": "Porto" } ] } ] } }
+                ] }
+                """;
+            using var http = CreateStubClient(json);
+            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
+
+            // Act
+            var result = await service.GetMeteoalarmAlertsAsync(
+                "PT", CancellationToken.None, ["Porto"], areaFilter: area => !area.StartsWith("Madeira"));
+
+            // Assert
+            result!.Warnings.Should().ContainSingle().Which.Alert!.Identifier.Should().Be("city");
         }
 
         [Fact]
@@ -1200,21 +1030,6 @@ namespace Xcalibur.Weather.Services.Tests
             result.Features[0].Properties!.Severity.Should().Be("Orange");
             result.Features[1].Properties!.EventType.Should().Be("TC");
             result.Features[1].Properties!.Severity.Should().Be("Red");
-        }
-
-        [Fact]
-        public async Task GetBomAlertsAsync_ReturnsEmptyData_ForEmptyFeed()
-        {
-            // Arrange
-            using var http = CreateStubClient("""{ "data": [] }""");
-            var service = new WeatherAlertService(http, NullLogger<WeatherAlertService>.Instance);
-
-            // Act
-            var result = await service.GetBomAlertsAsync(CancellationToken.None);
-
-            // Assert
-            result.Should().NotBeNull();
-            result!.Data.Should().BeEmpty();
         }
 
         #endregion

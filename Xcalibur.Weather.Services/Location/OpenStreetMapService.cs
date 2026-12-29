@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -96,6 +97,43 @@ namespace Xcalibur.Weather.Services.Location
             {
                 Logger.LogError(ex, "Unexpected error fetching location data for query: '{Query}' in country: '{Country}'",
                     query, countryName);
+                return null;
+            }
+        }
+        /// <summary>
+        /// Gets the address at the coordinates.
+        /// </summary>
+        /// <param name="latitude">The latitude.</param>
+        /// <param name="longitude">The longitude.</param>
+        /// <param name="languageCode">The language code; when omitted, names are returned in the local language.</param>
+        /// <param name="token">The token.</param>
+        /// <returns>
+        /// The matching <see cref="OpenStreetMapResultResponse" />, or <c>null</c> on failure.
+        /// </returns>
+        public async Task<OpenStreetMapResultResponse?> ReverseAsync(
+            double latitude, double longitude, string? languageCode = null, CancellationToken token = default)
+        {
+            try
+            {
+                var url = string.Format(CultureInfo.InvariantCulture, ServiceUrls.OpenStreetMap.OpenStreetMapReverseUrl,
+                    latitude, longitude);
+                if (languageCode is not null) url += $"&accept-language={languageCode}";
+
+                using var request = ServiceHelper.CreateRequest(url);
+                using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+                if (!response.IsSuccessStatusCode)
+                {
+                    Logger.LogWarning("OpenStreetMap reverse lookup returned {StatusCode}", response.StatusCode);
+                    return null;
+                }
+
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                return await JsonSerializer.DeserializeAsync(
+                    stream, OpenStreetMapJsonContext.Default.OpenStreetMapResultResponse, token);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "OpenStreetMap reverse lookup failed");
                 return null;
             }
         }

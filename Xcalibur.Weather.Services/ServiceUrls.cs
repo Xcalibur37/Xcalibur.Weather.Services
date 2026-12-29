@@ -65,6 +65,10 @@ namespace Xcalibur.Weather.Services
             /// <summary>Search template: {0} = language code, {1} = query, {2} = country code.</summary>
             public const string OpenStreetMapWithCountryUrl = $"{BaseUrl}&accept-language={{0}}&q={{1}}&countrycodes={{2}}";
 
+            /// <summary>Reverse geocoding (city level) template: {0} = latitude, {1} = longitude.</summary>
+            public const string OpenStreetMapReverseUrl =
+                "https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&zoom=10&lat={0}&lon={1}";
+
             /// <summary>Sample request used to test the endpoint.</summary>
             public const string TestOpenStreetMapUrl = $"{BaseUrl}&limit=1&q=London";
         }
@@ -161,6 +165,9 @@ namespace Xcalibur.Weather.Services
             /// <summary>NWS alerts template: {0} = latitude, {1} = longitude.</summary>
             public const string NwsAlertsUrl = $"{BaseNwsUrl}?point={{0}},{{1}}";
 
+            /// <summary>NWS zone alerts template: {0} = comma-separated county/forecast zone codes (e.g., "WVC037,WVZ053").</summary>
+            public const string NwsZoneAlertsUrl = $"{BaseNwsUrl}?zone={{0}}";
+
             /// <summary>Sample request used to test the endpoint.</summary>
             public const string TestNwsAlertsUrl = $"{BaseNwsUrl}?point=38.907192,-77.036873";
 
@@ -169,6 +176,11 @@ namespace Xcalibur.Weather.Services
 
             /// <summary>Meteoalarm feeds template: {0} = country feed slug (e.g., "austria").</summary>
             public const string MeteoalarmUrl = $"{BaseMeteoalarmUrl}-{{0}}";
+
+            /// <summary>
+            /// Meteoalarm Atom feed template: {0} = country feed slug. Used where the JSON feed is too large to download.
+            /// </summary>
+            public const string MeteoalarmAtomUrl = "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-{0}";
 
             /// <summary>Sample request used to test the Meteoalarm endpoint.</summary>
             public const string TestMeteoalarmUrl = $"{BaseMeteoalarmUrl}-austria";
@@ -195,11 +207,11 @@ namespace Xcalibur.Weather.Services
             /// <summary>Parameterless request used to test the Environment Canada endpoint.</summary>
             public const string TestEnvironmentCanadaUrl = EnvironmentCanadaUrl;
 
-            /// <summary>BOM v1 warnings endpoint; returns all current Australian warnings.</summary>
-            public const string BomAlertsUrl = "https://api.weather.bom.gov.au/v1/warnings";
+            /// <summary>BOM anonymous FTP product directory; current warnings are the "*.cap.xml" files.</summary>
+            public const string BomAlertsUrl = "ftp://ftp.bom.gov.au/anon/gen/fwo/";
 
-            /// <summary>Parameterless request used to test the BOM endpoint.</summary>
-            public const string TestBomAlertsUrl = BomAlertsUrl;
+            /// <summary>BOM anonymous FTP directory of the zipped warning area boundaries.</summary>
+            public const string BomBoundariesUrl = "ftp://ftp.bom.gov.au/anon/home/adfd/spatial/";
 
             /// <summary>The base EMSC URL</summary>
             private const string BaseEmscUrl = "https://www.seismicportal.eu/fdsnws/event/1/query?format=json";
@@ -210,11 +222,20 @@ namespace Xcalibur.Weather.Services
             /// <summary>Sample request used to test the EMSC endpoint.</summary>
             public const string TestEmscUrl = $"{BaseEmscUrl}&limit=100&latitude=38.907192&longitude=-77.036873&maxradius=0.45";
 
-            /// <summary>DWD warnings endpoint.</summary>
-            public const string DwdAlertsUrl = "https://www.dwd.de/DWD/warnungen/warnapp/json/warnings.json";
+            /// <summary>DWD GeoServer layer of warnings per municipality.</summary>
+            private const string BaseDwdUrl =
+                "https://maps.dwd.de/geoserver/dwd/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=dwd:Warnungen_Gemeinden" +
+                "&outputFormat=application/json&propertyName=IDENTIFIER,AREADESC,NAME,WARNCELLID,EVENT,HEADLINE,DESCRIPTION,INSTRUCTION,SEVERITY,STATUS,MSGTYPE,ONSET,EXPIRES,SENT";
 
-            /// <summary>Parameterless request used to test the DWD alerts endpoint.</summary>
-            public const string TestDwdAlertsUrl = DwdAlertsUrl;
+            /// <summary>DWD template for the warnings in effect at a point: {0} = latitude, {1} = longitude.</summary>
+            public const string DwdAlertsUrl = $"{BaseDwdUrl}&CQL_FILTER=CONTAINS(THE_GEOM,POINT({{0}}%20{{1}}))";
+
+            /// <summary>Sample request used to test the DWD alerts endpoint.</summary>
+            public const string TestDwdAlertsUrl = $"{BaseDwdUrl}&CQL_FILTER=CONTAINS(THE_GEOM,POINT(52.52%2013.405))";
+
+            /// <summary>DWD template for the current warning texts in another language: {0} = EN, ES or FR.</summary>
+            public const string DwdAlertTextsUrl =
+                "https://opendata.dwd.de/weather/alerts/cap/COMMUNEUNION_CELLS_STAT/Z_CAP_C_EDZW_LATEST_PVW_STATUS_PREMIUMCELLS_COMMUNEUNION_{0}.zip";
         }
 
         /// <summary>
